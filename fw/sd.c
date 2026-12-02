@@ -64,7 +64,7 @@ static int sd_init(int c)
 	}
 	if (!sd_hc) cmd(16, 512);
 	cs(0);
-	spi_ctrl_div = div_[c] = 0;        // 28.375 / 2 = 14 MHz
+	spi_ctrl_div = div_[c] = 1;        // 28.375 / 4 = 7 MHz (was 14 MHz: SD1 mount test on AGA)
 	ok_[c] = 1;
 	return 1;
 }
