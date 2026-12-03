@@ -297,7 +297,8 @@ static const uint8_t memb_map[56] = {
 // EXTEND + 1..0 = F1..F10, EXTEND + Enter = menu
 static const uint8_t memb_ext_digit[10] = { 0x50,0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58,0x59 };
 
-// EXTEND + letter = the symbol printed on the key (US Amiga keymap): code | 0x80 = with Shift
+// EXTEND + letter = the symbol printed on the key (US Amiga keymap), EXTEND + True Video = Tab:
+// code | 0x80 = with Shift
 static uint8_t memb_ext_sym(int i)
 {
 	switch (i) {
@@ -319,6 +320,7 @@ static uint8_t memb_ext_sym(int i)
 	case K(5,4): return 0x1A;       // Y  [
 	case K(5,3): return 0x1B;       // U  ]
 	case K(7,0): return 0x0B|0x80;  // Space  _
+	case K(2,5): return 0x42;       // True Video  Tab
 	}
 	return 0xFF;
 }

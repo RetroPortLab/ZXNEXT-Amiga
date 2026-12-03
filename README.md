@@ -284,6 +284,7 @@ buffer, so there is no 720p or 1080p scaling (which also keeps the delay to a fe
 | Delete | Backspace |
 | Extend + 1 to 0 | F1 to F10 |
 | Extend + Enter | Opens the menu |
+| Extend + True Video | Tab |
 | Extend + letter | The symbol on that key's Symbol Shift legend: J `-`, L `=`, K `+`, H `^`, Z `:`, C `?`, V `/`, B `*`, A `~`, S `\|`, D `\\`, F `{`, G `}`, R `<`, T `>`, Y `[`, U `]`, Space `_` (US Amiga keymap) |
 
 **PS/2 keyboard.** Standard layout. F11 or Insert = Help, the Windows keys = Amiga keys, F12 = menu.
