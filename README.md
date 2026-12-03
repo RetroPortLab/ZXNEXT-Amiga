@@ -276,8 +276,8 @@ buffer, so there is no 720p or 1080p scaling (which also keeps the delay to a fe
 | Next key | Amiga key |
 | --- | --- |
 | Caps Shift | Shift |
-| Symbol Shift | Ctrl |
-| Graph | Alt |
+| Symbol Shift | Alt |
+| Graph | Ctrl |
 | True Video / Inv Video | Left / right Amiga |
 | Break | Esc |
 | Edit | Help |
