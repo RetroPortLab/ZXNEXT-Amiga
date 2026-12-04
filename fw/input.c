@@ -9,12 +9,34 @@
 // ------------------------------------------------------------ Amiga side
 static uint8_t amiga_down[16];          // bitmap of keys currently held
 
+// The CIA has no queue: a code lands straight in its serial data register,
+// so a second code sent before the Amiga has read the first overwrites it
+// (Shift + key sent together lost the Shift down and the key up). Codes are
+// queued and sent at most one per KQ_GAP ms, like a real keyboard's pace.
+#define KQ_GAP 3
+static uint8_t kq[32];
+static uint8_t kq_r, kq_w;
+static uint32_t kq_t;
+
+static void kq_send(void)
+{
+	while (kq_r != kq_w && millis() - kq_t >= KQ_GAP) {
+		AMIGA_KBD = (2u << 8) | kq[kq_r];
+		kq_r = (kq_r + 1) & 31;
+		kq_t = millis();
+	}
+}
+
 static void amiga_key(uint8_t code, int down)
 {
 	uint8_t bit = 1u << (code & 7), *b = &amiga_down[(code >> 3) & 15];
 	if (down) { if (*b & bit) return; *b |= bit; }
 	else      { if (!(*b & bit)) return; *b &= ~bit; }
-	AMIGA_KBD = (2u << 8) | (code & 0x7F) | (down ? 0 : 0x80);
+	uint8_t n = (kq_w + 1) & 31;
+	if (n == kq_r) return;                  // full: cannot happen at typing speed
+	kq[kq_w] = (code & 0x7F) | (down ? 0 : 0x80);
+	kq_w = n;
+	kq_send();
 }
 
 void input_release_all(void)
@@ -264,19 +286,50 @@ static void ps2_byte(int ch, uint8_t b)
 #define K(r,c) ((r)*7+(c))
 static const uint8_t memb_map[56] = {
 	[K(0,0)]=0x60, [K(0,1)]=0x31, [K(0,2)]=0x32, [K(0,3)]=0x33, [K(0,4)]=0x34, [K(0,5)]=0xFF, [K(0,6)]=0x4C,
-	[K(1,0)]=0x20, [K(1,1)]=0x21, [K(1,2)]=0x22, [K(1,3)]=0x23, [K(1,4)]=0x24, [K(1,5)]=0x62, [K(1,6)]=0x64,
+	[K(1,0)]=0x20, [K(1,1)]=0x21, [K(1,2)]=0x22, [K(1,3)]=0x23, [K(1,4)]=0x24, [K(1,5)]=0x62, [K(1,6)]=0x63,
 	[K(2,0)]=0x10, [K(2,1)]=0x11, [K(2,2)]=0x12, [K(2,3)]=0x13, [K(2,4)]=0x14, [K(2,5)]=0x66, [K(2,6)]=0x67,
 	[K(3,0)]=0x01, [K(3,1)]=0x02, [K(3,2)]=0x03, [K(3,3)]=0x04, [K(3,4)]=0x05, [K(3,5)]=0x45, [K(3,6)]=0x5F,
 	[K(4,0)]=0x0A, [K(4,1)]=0x09, [K(4,2)]=0x08, [K(4,3)]=0x07, [K(4,4)]=0x06, [K(4,5)]=0x29, [K(4,6)]=0x2A,
 	[K(5,0)]=0x19, [K(5,1)]=0x18, [K(5,2)]=0x17, [K(5,3)]=0x16, [K(5,4)]=0x15, [K(5,5)]=0x38, [K(5,6)]=0x39,
 	[K(6,0)]=0x44, [K(6,1)]=0x28, [K(6,2)]=0x27, [K(6,3)]=0x26, [K(6,4)]=0x25, [K(6,5)]=0x41, [K(6,6)]=0x4E,
-	[K(7,0)]=0x40, [K(7,1)]=0x63, [K(7,2)]=0x37, [K(7,3)]=0x36, [K(7,4)]=0x35, [K(7,5)]=0x4F, [K(7,6)]=0x4D,
+	[K(7,0)]=0x40, [K(7,1)]=0x64, [K(7,2)]=0x37, [K(7,3)]=0x36, [K(7,4)]=0x35, [K(7,5)]=0x4F, [K(7,6)]=0x4D,
 };
 // EXTEND + 1..0 = F1..F10, EXTEND + Enter = menu
 static const uint8_t memb_ext_digit[10] = { 0x50,0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58,0x59 };
 
+// EXTEND + letter = the symbol printed on the key (US Amiga keymap), EXTEND + True Video = Tab,
+// EXTEND + Delete = Del:
+// code | 0x80 = with Shift
+static uint8_t memb_ext_sym(int i)
+{
+	switch (i) {
+	case K(0,1): return 0x29|0x80;  // Z  :
+	case K(0,3): return 0x3A|0x80;  // C  ?
+	case K(0,4): return 0x3A;       // V  /
+	case K(7,4): return 0x08|0x80;  // B  *
+	case K(6,1): return 0x0C;       // L  =
+	case K(6,2): return 0x0C|0x80;  // K  +
+	case K(6,3): return 0x0B;       // J  -
+	case K(6,4): return 0x06|0x80;  // H  ^
+	case K(1,0): return 0x00|0x80;  // A  ~
+	case K(1,1): return 0x0D|0x80;  // S  |
+	case K(1,2): return 0x0D;       // D  backslash
+	case K(1,3): return 0x1A|0x80;  // F  {
+	case K(1,4): return 0x1B|0x80;  // G  }
+	case K(2,3): return 0x38|0x80;  // R  <
+	case K(2,4): return 0x39|0x80;  // T  >
+	case K(5,4): return 0x1A;       // Y  [
+	case K(5,3): return 0x1B;       // U  ]
+	case K(7,0): return 0x0B|0x80;  // Space  _
+	case K(2,5): return 0x42;       // True Video  Tab
+	case K(6,5): return 0x46;       // Delete  Del
+	}
+	return 0xFF;
+}
+
 static uint64_t memb_prev;
 static uint8_t memb_sent[56];          // the code sent for each key while held
+static uint8_t memb_shifted[56];       // a Shift was added for this key
 
 static void membrane_poll(void)
 {
@@ -300,12 +353,20 @@ static void membrane_poll(void)
 				if (i >= K(3,0) && i <= K(3,4)) digit = i - K(3,0);          // 1..5
 				if (i >= K(4,0) && i <= K(4,4)) digit = 9 - (i - K(4,0));    // 0,9,8,7,6
 				if (digit >= 0) a = memb_ext_digit[digit];
+				else {
+					uint8_t sy = memb_ext_sym(i);
+					if (sy != 0xFF) {
+						a = sy & 0x7F;
+						if ((sy & 0x80) && !((m >> K(0,0)) & 1)) { memb_shifted[i] = 1; key_event(0x60, 1); }
+					}
+				}
 			}
 			memb_sent[i] = a;
 			if (a != 0xFF) key_event(a, 1);
 		}
 		else if (memb_sent[i] != 0xFF) {
 			key_event(memb_sent[i], 0);
+			if (memb_shifted[i]) { memb_shifted[i] = 0; key_event(0x60, 0); }
 			memb_sent[i] = 0xFF;
 		}
 	}
@@ -431,4 +492,5 @@ void input_poll(void)
 	buttons_poll();
 	pad_poll();
 	joymap_poll();
+	kq_send();
 }

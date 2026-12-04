@@ -276,14 +276,36 @@ buffer, so there is no 720p or 1080p scaling (which also keeps the delay to a fe
 | Next key | Amiga key |
 | --- | --- |
 | Caps Shift | Shift |
-| Symbol Shift | Ctrl |
-| Graph | Alt |
+| Symbol Shift | Alt |
+| Graph | Ctrl |
 | True Video / Inv Video | Left / right Amiga |
 | Break | Esc |
 | Edit | Help |
 | Delete | Backspace |
 | Extend + 1 to 0 | F1 to F10 |
 | Extend + Enter | Opens the menu |
+| Extend + True Video | Tab |
+| Extend + Delete | Del |
+| Extend + J | `-` |
+| Extend + L | `=` |
+| Extend + K | `+` |
+| Extend + H | `^` |
+| Extend + Z | `:` |
+| Extend + C | `?` |
+| Extend + V | `/` |
+| Extend + B | `*` |
+| Extend + A | `~` |
+| Extend + S | `\|` |
+| Extend + D | `\` |
+| Extend + F | `{` |
+| Extend + G | `}` |
+| Extend + R | `<` |
+| Extend + T | `>` |
+| Extend + Y | `[` |
+| Extend + U | `]` |
+| Extend + Space | `_` |
+
+Extend + a letter types the symbol on that key's Symbol Shift legend (US Amiga keymap).
 
 **PS/2 keyboard.** Standard layout. F11 or Insert = Help, the Windows keys = Amiga keys, F12 = menu.
 
