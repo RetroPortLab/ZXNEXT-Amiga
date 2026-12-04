@@ -66,6 +66,7 @@ read_verilog [list \
 	$root/next/sram_ctrl.v \
 	$root/next/linedoubler.v \
 	$root/next/hdmi_576p.v \
+	$root/next/hdmi_mode.v \
 	$root/next/host_ide.v \
 	$root/next/next_io.v \
 	$root/next/host_soc.v \

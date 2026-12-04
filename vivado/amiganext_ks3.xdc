@@ -36,11 +36,16 @@ set_false_path -from [get_ports {ram_data_io*}]
 set_false_path -from [get_ports {accel_io*}]
 set_false_path -to   [get_ports {accel_io*}]
 
-# HDMI runs from its own PLL (27/135 MHz). Crossings from clk_sys are a
-# line buffer and toggle synchronisers, so the two domains are asynchronous.
+# HDMI runs from its own PLLs: 27/135 MHz (PAL) or 26.75/133.8 MHz (NTSC),
+# one pair at a time through clock muxes. Crossings from clk_sys are a line
+# buffer and toggle synchronisers, so the two domains are asynchronous.
 set_clock_groups -asynchronous \
   -group [get_clocks -of_objects [get_pins clocks/mmcm/CLKOUT*]] \
-  -group [get_clocks -of_objects [get_pins clocks/pll/CLKOUT*]]
+  -group [get_clocks -of_objects [get_pins {clocks/pll/CLKOUT* clocks/plln/CLKOUT*}]]
+set_clock_groups -physically_exclusive \
+  -group [get_clocks -of_objects [get_pins clocks/pll/CLKOUT*]] \
+  -group [get_clocks -of_objects [get_pins clocks/plln/CLKOUT*]]
+set_false_path -to [get_pins {clocks/bp0/S clocks/bp1/S}]
 
 
 # ---- pins

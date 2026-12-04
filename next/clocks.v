@@ -5,6 +5,7 @@
 //   clk_114  = 709.375 / 6.25 = 113.500 MHz  SRAM controller (4 x clk_sys)
 //   clk_sys  = 709.375 / 25   =  28.375 MHz  Amiga chipset, CPU, video
 //   clk_ph   = 709.375 / 25   =  28.375 MHz, +32.4 deg (~3.2 ns) for the VGA DAC data
+// HDMI pixel clocks come from two PLLs (PAL from 50 MHz, NTSC from clk_sys).
 //
 // 28.375 MHz is 6 ppm away from the real PAL 28.37516 MHz.
 //
@@ -16,8 +17,9 @@ module clocks
 	output clk_sys,
 	output clk_114,
 	output clk_ph,
-	output clk_pix,      // 27 MHz HDMI pixel clock (720x576p)
-	output clk_pix5,     // 135 MHz HDMI serialiser clock
+	input  pix_ntsc,     // HDMI clocks: 0 PAL pair, 1 NTSC pair (from hdmi_mode, HDMI in reset)
+	output clk_pix,      // HDMI pixel clock: 27 MHz (720x576p) or 26.7536 MHz (720x480p)
+	output clk_pix5,     // HDMI serialiser clock, 5 x clk_pix
 	output locked,
 	output locked_hdmi
 );
@@ -88,12 +90,42 @@ PLLE2_BASE #(
 	.CLKOUT3 (),
 	.CLKOUT4 (),
 	.CLKOUT5 (),
-	.LOCKED  (locked_hdmi),
+	.LOCKED  (locked_pal),
 	.PWRDWN  (1'b0),
 	.RST     (1'b0)
 );
 BUFG bpfb (.I(pfb), .O(pfb_buf));
-BUFG bp0  (.I(p0),  .O(clk_pix5));
-BUFG bp1  (.I(p1),  .O(clk_pix));
+
+// HDMI for NTSC screens: clk_sys x 33 = 936.375 MHz VCO, / 35 = 26.7536 MHz,
+// / 7 = 133.768 MHz.  858 of these clocks last exactly one doubled NTSC line
+// (910 clk_sys), as 864 clocks of 27 MHz last one doubled PAL line.
+wire nfb, n0, n1, locked_pal, locked_ntsc;
+PLLE2_BASE #(
+	.BANDWIDTH       ("OPTIMIZED"),
+	.CLKIN1_PERIOD   (35.242),
+	.DIVCLK_DIVIDE   (1),
+	.CLKFBOUT_MULT   (33),
+	.CLKOUT0_DIVIDE  (7),
+	.CLKOUT1_DIVIDE  (35),
+	.STARTUP_WAIT    ("FALSE")
+) plln (
+	.CLKIN1  (clk_sys),
+	.CLKFBIN (nfb),
+	.CLKFBOUT(nfb),
+	.CLKOUT0 (n0),
+	.CLKOUT1 (n1),
+	.CLKOUT2 (),
+	.CLKOUT3 (),
+	.CLKOUT4 (),
+	.CLKOUT5 (),
+	.LOCKED  (locked_ntsc),
+	.PWRDWN  (1'b0),
+	.RST     (~locked)
+);
+assign locked_hdmi = locked_pal & locked_ntsc;
+
+// glitch-free switches between the two pairs
+BUFGMUX_CTRL bp0 (.I0(p0), .I1(n0), .S(pix_ntsc), .O(clk_pix5));
+BUFGMUX_CTRL bp1 (.I0(p1), .I1(n1), .S(pix_ntsc), .O(clk_pix));
 
 endmodule

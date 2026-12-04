@@ -2,7 +2,7 @@
 // 28.375 MHz (908 clocks per line, 624 lines) into the 27 MHz 576p output.
 // Clock periods keep the exact 227:216 ratio of the hardware clocks.
 //   sim/hdmi_test.sh
-`timescale 1ps/1ps
+`timescale 1ps/1fs
 
 module ODDR #(parameter DDR_CLK_EDGE = "SAME_EDGE", parameter INIT = 1'b0, parameter SRTYPE = "ASYNC")
 	(output Q, input C, input CE, input D1, input D2, input R, input S);
@@ -20,20 +20,31 @@ module hdmi_tb;
 import "DPI-C" function void hdmi_tick(input int q0, input int q1, input int q2, input int rgb, input int de, input int vs);
 import "DPI-C" function int  hdmi_report(input int lo_cts, input int hi_cts);
 
-reg clk_sys = 0, clk_pix = 0, clk_x5 = 0;
+reg clk_sys = 0, clk_pix_p = 0, clk_x5_p = 0, clk_pix_n = 0, clk_x5_n = 0;
+// the clock muxes of clocks.v, switched by hdmi_mode
+wire ntsc, hold;
+wire clk_pix = ntsc ? clk_pix_n : clk_pix_p;
+wire clk_x5  = ntsc ? clk_x5_n  : clk_x5_p;
+// NTSC pair: clk_sys x 33/35 (26.7536 MHz) and five times that
+initial forever begin
+	repeat (5) begin #3665.454545 clk_x5_n = ~clk_x5_n; end
+	clk_pix_n = ~clk_pix_n;
+end
 always #17280 clk_sys = ~clk_sys;                  // 34.56 ns  (216 units)
 initial forever begin                               // 36.32 ns  (227 units), x5 aligned
-	repeat (5) begin #3632 clk_x5 = ~clk_x5; end
-	clk_pix = ~clk_pix;
+	repeat (5) begin #3632 clk_x5_p = ~clk_x5_p; end
+	clk_pix_p = ~clk_pix_p;
 end
 
 // ---------------------------------------------------------------- source
 `ifdef SRC_NTSC
 localparam HT = 910, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;
-localparam OHT = 866, OVT = 524, ODE = 480;   // 480p (htotal averages 865.9)
+localparam OHT = 858, OVT = 524, ODE = 480;   // 480p at the NTSC pixel clock
+localparam CTS_LO = 26744, CTS_HI = 26764;
 `else
 localparam HT = 908, VT = 624, HDE = 80, VDE = 30, NX = 754, NY = 566;
 localparam OHT = 864, OVT = 624, ODE = 576;
+localparam CTS_LO = 26990, CTS_HI = 27010;
 `endif
 reg [10:0] hc = 0; reg [9:0] vc = 0;
 `ifdef SRC_SWITCH
@@ -70,7 +81,10 @@ always @(posedge clk_sys) begin
 end
 
 wire [3:0] tp, tn;
+hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .ntsc(ntsc), .hold(hold));
+
 hdmi_576p dut (
+	.ntsc(ntsc),
 	.clk_sys(clk_sys), .rgb_in(rgb_in), .de_in(de_in), .vs_in(vs_in),
 	.pcm_l(saw), .pcm_r(~saw), .pcm_ce(pcm_ce), .dvi_mode(1'b0),
 `ifdef HDMI_FIT
@@ -78,7 +92,7 @@ hdmi_576p dut (
 `else
 	.fit(1'b0), .crop(6'd17),
 `endif
-	.clk_pix(clk_pix), .clk_x5(clk_x5), .rst(rst), .tmds_p(tp), .tmds_n(tn));
+	.clk_pix(clk_pix), .clk_x5(clk_x5), .rst(rst | hold), .tmds_p(tp), .tmds_n(tn));
 
 // ---------------------------------------------------------------- checks
 integer frames = 0, errs = 0, pix_ok = 0, ser_ok = 0, ser_bad = 0;
@@ -101,7 +115,7 @@ always @(posedge clk_pix) begin
 	hs_d <= dut.hs_o; vs_d <= dut.vs_o; de_d <= dut.de_o;
 	hcnt <= hcnt + 1;
 	if (dut.hs_o && !hs_d) begin
-		if (frames >= 2 && (hcnt > OHT || hcnt + 1 < OHT)) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+		if (frames >= 2 && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
 		hcnt <= 1; lcnt <= lcnt + 1;
 	end
 	if (dut.vs_o && !vs_d) begin
@@ -161,11 +175,11 @@ always @(posedge clk_pix) if (!dut.rst_pix[3]) begin
 	if (dut.vs_o && !sw_vsd) begin
 		if (sw_vs > 0 && sw_gap > sw_maxgap) sw_maxgap = sw_gap;
 		if (sw_vs > 0 && sw_gap > 626 * 866) sw_long = sw_long + 1;
-		$display("[sw] %0t ms: vsync, frame %0d clocks (%0d lines), mode %0s", $time / 1000000000, sw_gap, sw_gap / (dut.m480 ? 866 : 864), dut.m480 ? "480p" : "576p");
+		$display("[sw] %0t ms: vsync, frame %0d clocks (%0d lines), mode %0s", $time / 1000000000, sw_gap, sw_gap / (dut.m480 ? 858 : 864), dut.m480 ? "480p" : "576p");
 		sw_vs <= sw_vs + 1; sw_gap <= 0;
 	end
 	if (dut.hs_o && !sw_hsd) begin
-		if (sw_vs > 1 && (sw_hc < 864 || sw_hc > 866)) sw_badline = sw_badline + 1;
+		if (sw_vs > 1 && sw_hc != (dut.m480 ? 858 : 864)) sw_badline = sw_badline + 1;
 		sw_hc <= 1;
 	end
 end
@@ -182,7 +196,7 @@ integer ok;
 initial begin
 	#(64'd90_000_000_000);
 	$display("frames %0d  boundaries %0d  pixels ok %0d  serial words ok %0d bad %0d  errors %0d", frames, bounds, pix_ok, ser_ok, ser_bad, errs);
-	ok = hdmi_report(26990, 27010);
+	ok = hdmi_report(CTS_LO, CTS_HI);
 	if (ok && errs == 0 && frames >= 3 && pix_ok > 800000 && ser_bad == 0 && ser_ok > 100000) $display("HDMI PASS");
 	else $display("HDMI FAIL");
 	$finish;

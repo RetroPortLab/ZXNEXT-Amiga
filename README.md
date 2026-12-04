@@ -1,18 +1,23 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.22.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.23.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.22; a release zip may be a version or two behind it).
+(the source here is 0.12.23; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.23:** NTSC screens are now sent as standard 720 x 480p timing (858 pixel
+clocks on every line). A second pixel clock, 26.75 MHz, is used for NTSC so that standard
+lines stay exactly in step with the Amiga; before, lines were 866 or 865 clocks long,
+which some monitors showed wavy or refused. The screen blanks briefly at each PAL/NTSC change.
 
 **New in 0.12.22:** more timing margin on the Pi memory link (occasional wrong data on real hardware showed as WHDLoad "bad loadfile hunk").
 
@@ -290,8 +295,7 @@ CD music plays through HDMI and the Next's audio out, mixed with the Amiga's sou
 ## Video options
 
 HDMI is 720 x 576 at 50 Hz for PAL screens and 720 x 480 at 60 Hz for NTSC ones
-(strictly 59.4 Hz, with lines a few pixels longer than standard 480p, to match the
-Amiga exactly). The KS3 has no memory free for a frame buffer, so there is no 720p or
+(standard 480p line timing at a 26.75 MHz pixel clock, 59.5 Hz, to match the Amiga exactly). The KS3 has no memory free for a frame buffer, so there is no 720p or
 1080p scaling (which also keeps the delay to a few lines).
 
 | Option | Choices | Notes |
