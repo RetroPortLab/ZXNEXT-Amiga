@@ -90,11 +90,11 @@ assign pi_out = {ad_o[15:14], 2'b00, req_o, cmd_o, ah_o, 2'b00, ad_o[13:0]};
 assign pi_oe  = on ? {{2{ad_oe}}, 2'b00, 8'hFF, 2'b00, {14{ad_oe}}} : 28'd0;
 
 // ------------------------------------------------------------------ steps
-localparam S_IDLE = 3'd0, S_ADDR = 3'd1, S_WDATA = 3'd2, S_RTURN = 3'd3,
+localparam S_IDLE = 3'd0, S_ADDR = 3'd1, S_WDATA = 3'd2, S_RLATCH = 3'd3,
            S_RDATA = 3'd4, S_RREL = 3'd5, S_SETUP = 3'd6;
 
 reg  [2:0] st = S_IDLE, st_next = S_IDLE;
-reg  [1:0] setup = 0;
+reg  [3:0] setup = 0;
 reg [23:0] tmo = 0;                  // 2^23 / 28.375 MHz = 296 ms
 reg        is_read = 0;
 reg [15:0] wd = 0;
@@ -103,7 +103,7 @@ wire       acked = (ack_s[2] == req_o) && (ack_s[1] == req_o);
 // toggle REQ after the pins have been stable for a few clocks
 task step(input [2:0] nxt);
 	begin
-		setup   <= 2'd3;
+		setup   <= 4'd9;                 // about 350 ns: the header's lines settle before REQ moves
 		st      <= S_SETUP;
 		st_next <= nxt;
 	end
@@ -123,7 +123,7 @@ always @(posedge clk) begin
 		req_o <= pi_in[24];
 	end
 	else begin
-		if (st != S_IDLE && st != S_SETUP) tmo <= tmo + 1'd1; else tmo <= 0;
+		if (st != S_IDLE && st != S_SETUP && st != S_RLATCH) tmo <= tmo + 1'd1; else tmo <= 0;
 		if (&tmo) begin
 			dead  <= 1;
 			ad_oe <= 0;
@@ -161,10 +161,18 @@ always @(posedge clk) begin
 			st    <= S_IDLE;
 		end
 		S_RDATA: if (acked) begin
-			// ACK came through three flops; AD (two flops) has settled too
-			rdata <= ad_s2;
-			ack_t <= req_t;                // the CPU carries on
-			step(S_RREL);
+			// the Pi turns its AD pins on only just before ACK (the last of
+			// them one register write earlier): give them about 350 ns more
+			setup <= 4'd9;
+			st    <= S_RLATCH;
+		end
+		S_RLATCH: begin
+			if (setup != 0) setup <= setup - 1'd1;
+			else begin
+				rdata <= ad_s2;
+				ack_t <= req_t;            // the CPU carries on
+				step(S_RREL);
+			end
 		end
 		S_RREL: if (acked) begin
 			st <= S_IDLE;                  // the Pi has let go of AD

@@ -173,9 +173,15 @@ static inline void ack(uint32_t level)
 // wait until REQ differs from req; return the pin levels then
 static inline uint32_t wait_req(uint32_t req)
 {
+	// REQ must read changed twice running: a spike on the line while the
+	// sixteen AD lines switch is not a step
 	uint32_t l;
-	do l = gpio_lev(); while (((l >> PIN_REQ) & 1) == req);
-	return l;
+	for (;;) {
+		l = gpio_lev();
+		if (((l >> PIN_REQ) & 1) == req) continue;
+		l = gpio_lev();
+		if (((l >> PIN_REQ) & 1) != req) return l;
+	}
 }
 
 int ENTRY(void)
@@ -225,6 +231,7 @@ int ENTRY(void)
 			gpio_clr(~d & AD_PINS);
 			gpio_set(d);
 			for (int r = 0; r < 3; r++) gpio_fsel(r, ad_w[r]);
+			(void)gpio_lev(); (void)gpio_lev();    // the pins rise before ACK says so
 			ack(req);
 			// step 3: the FPGA has the data; let go of AD
 			wait_req(req); req ^= 1;

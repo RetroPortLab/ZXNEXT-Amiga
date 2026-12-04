@@ -1,18 +1,20 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.21.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.22.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.21; a release zip may be a version or two behind it).
+(the source here is 0.12.22; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.22:** more timing margin on the Pi memory link (occasional wrong data on real hardware showed as WHDLoad "bad loadfile hunk").
 
 **New in 0.12.21:** fixes a build error in 0.12.19 and 0.12.20 (a name declared twice in the top level).
 
