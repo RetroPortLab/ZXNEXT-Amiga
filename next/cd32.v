@@ -28,23 +28,23 @@ module cd32
 
 	// SRAM controller CPU port: TG68K in, controller out
 	input             cpu_req_t,
-	output reg        cpu_ack_t = 0,
+	output            cpu_ack_t,
 	input      [23:1] cpu_addr,
 	input             cpu_fast,
 	input             cpu_we,
 	input             cpu_u_n,
 	input             cpu_l_n,
 	input      [15:0] cpu_wdata,
-	output reg [15:0] cpu_rdata,
+	output     [15:0] cpu_rdata,
 
-	output reg        ram_req_t = 0,
+	output            ram_req_t,
 	input             ram_ack_t,
-	output reg [23:1] ram_addr,
-	output reg        ram_fast,
-	output reg        ram_we,
-	output reg        ram_u_n,
-	output reg        ram_l_n,
-	output reg [15:0] ram_wdata,
+	output     [23:1] ram_addr,
+	output            ram_fast,
+	output            ram_we,
+	output            ram_u_n,
+	output            ram_l_n,
+	output     [15:0] ram_wdata,
 	input      [15:0] ram_rdata,
 
 	// control CPU (host_soc)
@@ -203,6 +203,16 @@ assign host_status = {rst_cnt, br_req, br_sec_req, br_rx_busy, cdda_req, br_nvr_
 // ------------------------------------------------------------------ SRAM CPU port
 // TG68K's toggle requests pass through; Akiko's byte DMA is slotted in
 // between them (dma_arm when it starts, dma_ack when it completes).
+//
+// A CPU request that arrives while nothing else is going on goes straight
+// through, in the same clock (cpu_go), and its acknowledge and data come
+// straight back (cpu_done): the registers below then only take over what was
+// already sent.  With a DMA byte waiting, the CPU request is started from
+// the registers a clock later, as before.
+reg        ram_req_r = 0, cpu_ack_r = 0;
+reg [23:1] ram_addr_r;
+reg        ram_fast_r, ram_we_r, ram_u_n_r, ram_l_n_r;
+reg [15:0] ram_wdata_r, cpu_rdata_r;
 localparam S_IDLE = 2'd0, S_CPU = 2'd1, S_AK = 2'd2, S_COOL = 2'd3;
 reg  [1:0] st = S_IDLE;
 reg        dma_req_q = 0;
@@ -210,44 +220,56 @@ reg        ak_byte0 = 0;
 reg  [1:0] cool = 0;
 reg        cpu_turn = 0;              // after a DMA byte a waiting CPU access goes first
 
+wire cpu_go   = (st == S_IDLE) && !dma_req_q && (cpu_req_t != cpu_ack_r);
+wire cpu_done = (st == S_CPU) && (ram_ack_t == ram_req_r);
+assign ram_req_t = ram_req_r ^ cpu_go;
+assign ram_addr  = cpu_go ? cpu_addr  : ram_addr_r;
+assign ram_fast  = cpu_go ? cpu_fast  : ram_fast_r;
+assign ram_we    = cpu_go ? cpu_we    : ram_we_r;
+assign ram_u_n   = cpu_go ? cpu_u_n   : ram_u_n_r;
+assign ram_l_n   = cpu_go ? cpu_l_n   : ram_l_n_r;
+assign ram_wdata = cpu_go ? cpu_wdata : ram_wdata_r;
+assign cpu_ack_t = cpu_done ? cpu_req_t : cpu_ack_r;
+assign cpu_rdata = (st == S_CPU) ? ram_rdata : cpu_rdata_r;
+
 always @(posedge clk) begin
 	dma_arm   <= 0;
 	dma_ack   <= 0;
 	dma_req_q <= dma_req & enable;
 	case (st)
 		S_IDLE:
-			if (dma_req_q & dma_req & ~dma_arm & ~(cpu_turn & (cpu_req_t != cpu_ack_t))) begin
+			if (dma_req_q & dma_req & ~dma_arm & ~(cpu_turn & (cpu_req_t != cpu_ack_r))) begin
 				dma_arm   <= 1;
-				ram_addr  <= dma_baddr[23:1];
-				ram_fast  <= (dma_baddr[23:20] == 4'h2);   // the Zorro II fast RAM board, as TG68K maps it
-				ram_we    <= dma_we;
-				ram_u_n   <= dma_baddr[0];         // 68k: even byte = upper half
-				ram_l_n   <= ~dma_baddr[0];
-				ram_wdata <= {dma_wbyte, dma_wbyte};
+				ram_addr_r  <= dma_baddr[23:1];
+				ram_fast_r  <= (dma_baddr[23:20] == 4'h2);   // the Zorro II fast RAM board, as TG68K maps it
+				ram_we_r    <= dma_we;
+				ram_u_n_r   <= dma_baddr[0];         // 68k: even byte = upper half
+				ram_l_n_r   <= ~dma_baddr[0];
+				ram_wdata_r <= {dma_wbyte, dma_wbyte};
 				ak_byte0  <= dma_baddr[0];
 				cpu_turn  <= 1;
-				ram_req_t <= ~ram_req_t;
+				ram_req_r <= ~ram_req_r;
 				st        <= S_AK;
 			end
-			else if (cpu_req_t != cpu_ack_t) begin
-				ram_addr  <= cpu_addr;
-				ram_fast  <= cpu_fast;
-				ram_we    <= cpu_we;
-				ram_u_n   <= cpu_u_n;
-				ram_l_n   <= cpu_l_n;
-				ram_wdata <= cpu_wdata;
-				ram_req_t <= ~ram_req_t;
+			else if (cpu_req_t != cpu_ack_r) begin
+				ram_addr_r  <= cpu_addr;
+				ram_fast_r  <= cpu_fast;
+				ram_we_r    <= cpu_we;
+				ram_u_n_r   <= cpu_u_n;
+				ram_l_n_r   <= cpu_l_n;
+				ram_wdata_r <= cpu_wdata;
+				ram_req_r <= ~ram_req_r;
 				cpu_turn  <= 0;
 				st        <= S_CPU;
 			end
 		S_CPU:
-			if (ram_ack_t == ram_req_t) begin
-				cpu_rdata <= ram_rdata;
-				cpu_ack_t <= cpu_req_t;
+			if (ram_ack_t == ram_req_r) begin
+				cpu_rdata_r <= ram_rdata;
+				cpu_ack_r <= cpu_req_t;
 				st        <= S_IDLE;
 			end
 		S_AK:
-			if (ram_ack_t == ram_req_t) begin
+			if (ram_ack_t == ram_req_r) begin
 				dma_rbyte <= ak_byte0 ? ram_rdata[7:0] : ram_rdata[15:8];
 				dma_ack   <= 1;
 				cool      <= 2'd2;

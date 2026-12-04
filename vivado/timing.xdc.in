@@ -1,9 +1,11 @@
 # The SRAM controller (clk_114) acts on the clk_sys signals it samples
 # (chip bus, CPU port) two clk_114 periods after clk_sys changes them: its
 # state 0 starts one clk_114 after it sees c1 rise.  Same relaxation as
-# MiSTer's Minimig.sdc.  The c1 sampler itself keeps the single-cycle check.
+# MiSTer's Minimig.sdc.  The c1 sampler itself keeps the single-cycle check,
+# and so does the sampler of the CPU port's request (req_s): a request is
+# acted on one clk_114 after it is seen there.
 set clk_sys [get_clocks -of_objects [get_pins clocks/mmcm/CLKOUT1]]
-set sram_regs [get_cells -hier -filter {NAME =~ core/sram/* && IS_SEQUENTIAL && NAME !~ core/sram/c1_d*}]
+set sram_regs [get_cells -hier -filter {NAME =~ core/sram/* && IS_SEQUENTIAL && NAME !~ core/sram/c1_d* && NAME !~ core/sram/req_s*}]
 set_multicycle_path -setup 2 -from $clk_sys -to $sram_regs
 set_multicycle_path -hold  1 -from $clk_sys -to $sram_regs
 # configuration registers only change while the Amiga is held in reset

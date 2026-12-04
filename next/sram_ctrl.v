@@ -103,12 +103,17 @@ reg        chip_wr;
 reg        rd48;           // this frame's chip access was a read
 reg        cpu_rd, cpu_wr; // CPU access in progress
 reg  [1:0] cpu_slot;       // 1: slot at 0-3, 2: slot at 12-15
-reg        req_s, req_ss;  // cpu_req_t resynchronised (same MMCM, for edge safety)
+reg        req_s;          // cpu_req_t sampled (same MMCM; timed as a single clk_114 cycle, see timing.xdc.in)
 
 assign sram_dout    = wdata;
 assign sram_dout_en = drive;
 
-wire cpu_pending = req_ss ^ cpu_ack_t;
+// A request seen here was sent at least one clk_114 earlier, and is acted
+// on at the earliest one later: its address and data have had the two
+// clk_114 cycles the other paths from clk_sys are given.  A request sent at
+// the clk_sys edge before state 12 is started in that slot, so the CPU gets
+// one access in every 7 MHz cycle even while the chipset uses its slot.
+wire cpu_pending = req_s ^ cpu_ack_t;
 
 initial begin
 	sram_ce_n = 1; sram_oe_n = 1; sram_we_n = 1; sram_ub_n = 1; sram_lb_n = 1;
@@ -147,7 +152,6 @@ always @(posedge clk) begin
 	c1_d   <= c1;
 	state  <= (~c1_d & c1) ? 4'd0 : state + 4'd1;
 	req_s  <= cpu_req_t;
-	req_ss <= req_s;
 
 	rdata_iob <= sram_din;
 
