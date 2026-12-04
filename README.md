@@ -1,18 +1,24 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.26.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.27.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.26; a release zip may be a version or two behind it).
+(the source here is 0.12.27; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.27:** Next keyboard (thanks to Roman Romanchuk): **Extend + a letter** types the
+symbol on that key's Symbol Shift legend (`- = + ^ : ? / * ~ | \ { } < > [ ] _`),
+**Extend + True Video** is Tab and **Extend + Delete** is Del. **Symbol Shift is now Alt and
+Graph is Ctrl** (they were the other way round). Key codes are queued, so a Shift sent
+together with a key is no longer lost. See [Controls](#controls).
 
 **New in 0.12.26:**
 
@@ -336,14 +342,36 @@ HDMI is 720 x 576 at 50 Hz for PAL screens and 720 x 480 at 60 Hz for NTSC ones
 | Next key | Amiga key |
 | --- | --- |
 | Caps Shift | Shift |
-| Symbol Shift | Ctrl |
-| Graph | Alt |
+| Symbol Shift | Alt |
+| Graph | Ctrl |
 | True Video / Inv Video | Left / right Amiga |
 | Break | Esc |
 | Edit | Help |
 | Delete | Backspace |
 | Extend + 1 to 0 | F1 to F10 |
 | Extend + Enter | Opens the menu |
+| Extend + True Video | Tab |
+| Extend + Delete | Del |
+| Extend + J | `-` |
+| Extend + L | `=` |
+| Extend + K | `+` |
+| Extend + H | `^` |
+| Extend + Z | `:` |
+| Extend + C | `?` |
+| Extend + V | `/` |
+| Extend + B | `*` |
+| Extend + A | `~` |
+| Extend + S | `\|` |
+| Extend + D | `\` |
+| Extend + F | `{` |
+| Extend + G | `}` |
+| Extend + R | `<` |
+| Extend + T | `>` |
+| Extend + Y | `[` |
+| Extend + U | `]` |
+| Extend + Space | `_` |
+
+Extend + a letter types the symbol on that key's Symbol Shift legend (US Amiga keymap).
 
 **PS/2 keyboard.** Standard layout. F11 or Insert = Help, the Windows keys = Amiga keys, F12 = menu.
 
