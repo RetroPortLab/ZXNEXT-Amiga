@@ -126,7 +126,7 @@ wire [15:0] hak_din, hak_dout, cdda_din;
 wire  [6:0] hak_status;
 wire [15:0] cdda_l, cdda_r;
 
-wire        soc_uart_tx, pi_uart;     // control CPU UART, and whether it goes to the Pi
+wire        soc_uart_tx, pi_uart, pi_enable;     // control CPU UART, and whether it goes to the Pi
 
 `ifdef AMIGA_AGA
 localparam AGA_BUILD = 1'b1;
@@ -201,6 +201,7 @@ pi_bridge pi_bridge
 	.l_n     (pi_l_n),
 	.wdata   (pi_wdata),
 	.rdata   (pi_rdata),
+	.enable  (pi_enable),
 	.present (pi_present),
 	.pi_in   (pi_in),
 	.pi_out  (br_out),
@@ -576,6 +577,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.buttons        (btn_s2),
 	.uart_tx        (soc_uart_tx),
 	.pi_uart        (pi_uart),
+	.pi_enable      (pi_enable),
 	.pi_status      ({pi_present, pi_txd_s[1]}),
 	.fdd_led        (fdd_led),
 	.aga_build      (AGA_BUILD),

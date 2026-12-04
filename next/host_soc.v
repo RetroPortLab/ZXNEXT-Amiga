@@ -60,6 +60,7 @@ module host_soc #(
 	output            trap,
 	output reg  [7:0] misc = 0,      // [0] scanlines, [1] VGA 50 Hz only, ...
 	output reg        pi_uart = 0,   // the UART goes to the Pi's serial console
+	output reg        pi_enable = 0, // the Pi memory bridge may arm (the Pi program has been started)
 	input       [1:0] pi_status,     // [0] Pi serial TX idle high (a Pi is there), [1] Pi memory program running
 
 	// SRAM test port (A500 build, while the Amiga is halted)
@@ -304,7 +305,7 @@ always @(posedge clk) begin
 				6'h0A: {ps2_dat_low, ps2_clk_low} <= mem_wdata[3:0];
 				6'h0B: if (!uart_busy) begin uart_sr <= {1'b1, mem_wdata[7:0], 1'b0}; uart_n <= 4'd10; uart_div <= 0; end
 				6'h0C: misc <= mem_wdata[7:0];
-				6'h1D: pi_uart <= mem_wdata[0];
+				6'h1D: begin pi_uart <= mem_wdata[0]; pi_enable <= mem_wdata[1]; end
 				6'h12: post_code <= mem_wdata[7:0];
 				6'h0F: {tst_fast, tst_addr} <= {mem_wdata[24], mem_wdata[23:1]};   // byte address, [24] fast block
 				6'h10: begin tst_wdata <= mem_wdata[15:0]; tst_we <= 1; tst_req_t <= ~tst_req_t; end

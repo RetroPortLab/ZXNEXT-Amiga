@@ -172,13 +172,18 @@ static Hdmi hdmi;
 // model of the BCM2835 GPIO block; the pins are resolved every clk_sys.
 extern "C" int piram_main(void);
 extern "C" { uint16_t pi_ram[2u * 1024 * 1024]; }
-static std::atomic<uint32_t> pi_lev{0}, pi_latch{0};
-static std::atomic<uint32_t> pi_fsel[3] = {0, 0x24000u, 0};   // GPIO 14/15: NextPi's serial console (ALT0)
+// as AlpineNext leaves the pins: kernel SPI on GPIO 7-11 (7/8 chip selects as
+// outputs, high; 9-11 ALT0), serial console on 14/15, and GPIO 25 driven
+// high by something else, which must not arm the bridge
+static std::atomic<uint32_t> pi_lev{0}, pi_latch{(1u << 7) | (1u << 8) | (1u << 25)};
+static std::atomic<uint32_t> pi_fsel[3] = {(1u << 21) | (1u << 24) | (4u << 27), 0x24024u, 1u << 15};
 extern "C" uint32_t pi_gpio_lev(void)        { return pi_lev.load(); }
 extern "C" void pi_gpio_set(uint32_t m)      { pi_latch.fetch_or(m); }
 extern "C" void pi_gpio_clr(uint32_t m)      { pi_latch.fetch_and(~m); }
 extern "C" void pi_gpio_fsel(int r, uint32_t v) { pi_fsel[r].store(v); }
 extern "C" uint32_t pi_gpio_fsel_get(int r)  { return pi_fsel[r].load(); }
+static std::atomic<uint64_t> pi_clock{0};
+extern "C" void pi_sim_wait(int n) { uint64_t t = pi_clock.load() + n; while (pi_clock.load() < t) std::this_thread::yield(); }
 static bool pi_on = true, pi_started = false, pi_upload_ok = false;
 static std::string pi_console;          // what the firmware typed into "NextPi"
 static int pi_rx_cnt = -1, pi_rx_bit = 0; static uint32_t pi_rx_sr = 0; static bool pi_rx_d = true;
@@ -204,7 +209,7 @@ static void pi_serial(bool rx)
 		else {
 			pi_rx_cnt = -1;
 			pi_console.push_back((char)pi_rx_sr);
-			if (!pi_started && pi_console.size() > 13 && pi_console.compare(pi_console.size() - 13, 13, "/tmp/anpiram\r") == 0) {
+			if (!pi_started && pi_console.size() > 14 && pi_console.compare(pi_console.size() - 14, 14, "&& $D/anpiram\r") == 0) {
 				size_t a = pi_console.find("<<'ANPI'\r"), b = pi_console.find("\rANPI\r");
 				std::string prog = (a != std::string::npos && b != std::string::npos) ? b64dec(pi_console.substr(a + 9, b - a - 9)) : "";
 				FILE *f = fopen("../../pi/build/anpiram", "rb"); std::string ref;
@@ -223,11 +228,12 @@ static uint64_t pi_clash = 0;
 static uint32_t pi_outputs()
 {
 	uint32_t m = 0;
-	for (int p = 0; p < 28; p++) if (((pi_fsel[p / 10].load() >> (3 * (p % 10))) & 7) == 1) m |= 1u << p;
+	for (int p = 0; p < 28; p++) { uint32_t f = (pi_fsel[p / 10].load() >> (3 * (p % 10))) & 7; if (f == 1 || (f == 4 && (p == 10 || p == 11))) m |= 1u << p; }
 	return m;
 }
 static void pi_tick()
 {
+	pi_clock++;
 	uint32_t pm = pi_outputs(), fm = top->pi_oe;
 	if (pm & fm) pi_clash++;
 	uint32_t l = (top->pi_out & fm) | (pi_latch.load() & pm);

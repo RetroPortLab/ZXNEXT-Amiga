@@ -29,8 +29,11 @@ mu.reg_write(UC_ARM_REG_SP, STACK - 16)
 mu.mem_map(GPIO_VA, 0x1000)
 
 # ---- GPIO model ----------------------------------------------------------
-fsel = [0, 0x24000, 0]          # NextPi-like: GPIO 14/15 ALT0 (serial)
-latch = 0
+# as AlpineNext leaves them: SPI on GPIO 7-11, serial on 14/15, 25 driven high
+fsel = [(1 << 21) | (1 << 24) | (4 << 27), 0x24024, 1 << 15]
+latch = (1 << 7) | (1 << 8) | (1 << 25)
+edges = 0
+last_ready = 1
 fpga_out, fpga_oe = 0, 0
 log = []
 clash = 0
@@ -38,7 +41,8 @@ clash = 0
 def pi_outputs():
     m = 0
     for p in range(28):
-        if (fsel[p // 10] >> (3 * (p % 10))) & 7 == 1: m |= 1 << p
+        f = (fsel[p // 10] >> (3 * (p % 10))) & 7
+        if f == 1 or (f == 4 and p in (10, 11)): m |= 1 << p
     return m
 
 def levels():
@@ -75,12 +79,14 @@ cur = None
 
 def fpga_step():
     """called on every GPIO read: act like pi_bridge.v"""
-    global state, req, fpga_out, fpga_oe, op_i, cur, errors, done
+    global state, req, fpga_out, fpga_oe, op_i, cur, errors, done, edges, last_ready
     l = levels()
     ack = (l >> 24) & 1
     ready = (l >> 25) & 1
     if state == 'start':
-        if ready:
+        if ready and not last_ready: edges += 1
+        last_ready = ready
+        if ready and edges >= 8:
             req = ack
             state = 'idle'
         return

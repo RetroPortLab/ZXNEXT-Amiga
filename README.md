@@ -1,18 +1,23 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.19.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.20.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.19; a release zip may be a version or two behind it).
+(the source here is 0.12.20; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.20:** Pi memory works with AlpineNext (the KS3's Pi system) as well as
+NextPi: the core logs in on the Pi's console (root / nextpi), uses AlpineNext's `/ram`
+disk, and takes the pins of AlpineNext's SPI link only once its own program is running.
+The FPGA now drives the Pi's pins only after that program has announced itself.
 
 **New in 0.12.19:** Pi memory (AGA core). The Next's Raspberry Pi Zero becomes a 4 MB
 Zorro II memory board, so the A1200 has 2 MB chip + 5 MB fast RAM: enough for WHDLoad's
@@ -422,16 +427,17 @@ copy `fw/build/fw.hex` to `fw/fw.hex`.
 On the AGA core, a Next with the Raspberry Pi Zero accelerator fitted gets 4 MB more
 fast RAM, kept in the Pi's own memory:
 
-- **Nothing to set up.** With NextPi on the Pi's card (as the Next ships), the core
-  starts a small program on the Pi each time it boots: it types it into NextPi's serial
-  console (base64), the same way `.pisend` does. This takes about a second. The Amiga
+- **Nothing to set up.** With AlpineNext or NextPi on the Pi's card (as the Next ships),
+  the core starts a small program on the Pi each time it boots: it logs in on the Pi's
+  serial console (AlpineNext's default root / nextpi) and types the program in (base64),
+  into `/ram` or `/tmp`. A changed root password stops this. This takes about a second. The Amiga
   then sees a second Zorro II board, 4 MB at $400000, after the 1 MB one.
 - **Slower than the other RAM.** Each access goes over the Pi's GPIO pins and waits for
   the Pi, roughly ten times slower than the 1 MB board. AmigaOS uses the 1 MB board
   first, so the Pi memory mostly holds what needs space rather than speed (WHDLoad's
   copy of the game's memory, for example).
 - **After the Amiga:** the program keeps running on the Pi until the Next is switched
-  off, and it takes over NextPi's audio pins. Switch the Next off and on again before
+  off, and it takes over the pins of AlpineNext's SPI link (GPIO 7-11) and of NextPi's audio. Switch the Next off and on again before
   using NextPi features (TZX loading, SID music) in the Spectrum core.
 - **No Pi, or no NextPi console:** the core carries on without it (2 MB chip + 1 MB fast).
 - The serial console must be at NextPi's normal 115,200 baud (not changed with `.pisend -U`).

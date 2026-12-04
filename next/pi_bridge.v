@@ -24,7 +24,8 @@
 //        (the CPU continues here), toggles REQ; the Pi lets go of AD and
 //        acknowledges.  Only one side ever drives AD at a time.
 //
-// The FPGA drives nothing until it sees READY.  A step that takes longer
+// The FPGA drives nothing until the firmware has enabled the bridge and the
+// Pi program has announced itself (eight pulses on READY, then high).  A step that takes longer
 // than about 300 ms (the Pi program stopped; Linux on the Pi can pause it
 // for some milliseconds now and then) ends the access with $FFFF and turns
 // the bridge off until the next reset.
@@ -45,6 +46,7 @@ module pi_bridge
 	input             l_n,
 	input      [15:0] wdata,
 	output reg [15:0] rdata = 16'hFFFF,
+	input             enable,       // from the firmware: it has started the Pi program
 	output            present,      // Pi program running: offer the board
 
 	// accelerator header
@@ -64,7 +66,17 @@ always @(posedge clk) begin
 end
 
 reg  dead = 0;                       // timed out: off until reset
-wire on   = ready_s[2] & ready_s[1] & ~dead;
+
+// The Pi's own system (AlpineNext's SPI link, NextPi's audio) may drive any
+// of these pins, so READY being high is not enough.  The bridge arms only
+// after the firmware has enabled it and the Pi program has then announced
+// itself with eight pulses on READY; READY must stay high after that.
+reg [3:0] pulses = 0;
+always @(posedge clk) begin
+	if (!enable) pulses <= 0;
+	else if (ready_s[1] & ~ready_s[2] & ~pulses[3]) pulses <= pulses + 1'd1;
+end
+wire on   = enable & pulses[3] & ready_s[2] & ready_s[1] & ~dead;
 assign present = on;
 
 // ------------------------------------------------------------------ outputs

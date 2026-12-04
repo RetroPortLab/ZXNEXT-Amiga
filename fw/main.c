@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.19"
+#define VERSION "AmigaNext 0.12.20"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -411,22 +411,36 @@ static void pi_puts(const char *s)
 
 static void pi_start(void)
 {
-	uint32_t st = PI_CTRL;
-	if (st & 2) { printf_("pi: memory program already running\n"); return; }
-	if (!(st & 1)) { printf_("pi: no Pi serial console\n"); return; }
-	printf_("pi: starting the memory program through NextPi\n");
+	PI_CTRL = 0;                               // bridge off while the program is (re)started
+	if (!(PI_CTRL & 1)) { printf_("pi: no Pi serial console\n"); return; }
+	printf_("pi: starting the memory program through the Pi's console\n");
 	while (UART & 1) ;
-	PI_CTRL = 1;                               // from here the UART types into NextPi
+	PI_CTRL = 1;                               // from here the UART types into the Pi
 	pi_puts("\x03\r");                         // Ctrl-C, in case something is running
 	delay_ms(300);
-	pi_puts("base64 -d >/tmp/anpiram <<'ANPI'\r");
+	// AlpineNext asks for a login (root / nextpi); at a shell prompt (NextPi,
+	// or already logged in) these two lines are only unknown commands
+#ifdef SIM
+#define PI_LOGIN_MS(n) 5
+#else
+#define PI_LOGIN_MS(n) (n)
+#endif
+	pi_puts("root\r");   delay_ms(PI_LOGIN_MS(700));
+	pi_puts("nextpi\r"); delay_ms(PI_LOGIN_MS(1500));
+	pi_puts("killall anpiram 2>/dev/null\r");   // one left from an earlier start
+	pi_puts("D=/tmp; [ -d /ram ] && D=/ram\r"); // AlpineNext's RAM disk, else /tmp
+	delay_ms(200);
+	pi_puts("base64 -d >$D/anpiram <<'ANPI'\r");
 	for (int i = 0; pi_prog_b64[i]; i++) { pi_puts(pi_prog_b64[i]); pi_puts("\r"); delay_ms(5); }
 	pi_puts("ANPI\r");
-	pi_puts("chmod 755 /tmp/anpiram && /tmp/anpiram\r");
 	while (UART & 1) ;
-	PI_CTRL = 0;
+	PI_CTRL = 3;                               // the bridge may arm when the program announces itself
+	pi_puts("chmod 755 $D/anpiram && $D/anpiram\r");
+	while (UART & 1) ;
+	PI_CTRL = 2;
 	uint32_t t0 = MS_TIMER;
 	while (!(PI_CTRL & 2) && MS_TIMER - t0 < 3000) ;
+	if (!(PI_CTRL & 2)) PI_CTRL = 0;
 	printf_("pi: memory program %s\n", (PI_CTRL & 2) ? "running: 4 MB board" : "did not start");
 }
 

@@ -47,6 +47,7 @@ extern void     pi_gpio_set(uint32_t mask);
 extern void     pi_gpio_clr(uint32_t mask);
 extern void     pi_gpio_fsel(int reg, uint32_t val);
 extern uint32_t pi_gpio_fsel_get(int reg);
+extern void     pi_sim_wait(int clocks);
 extern uint16_t pi_ram[RAM_WORDS];
 #ifdef __cplusplus
 }
@@ -110,7 +111,6 @@ static int platform_init(void)
 	long p = sys6(SYS_mmap2, 0, 4096, PROT_RW, MAP_SHARED, fd, pg);
 	if ((unsigned long)p >= (unsigned long)-4096) { say("anpiram: cannot map the GPIO\n"); return 0; }
 	gpio = (volatile uint32_t *)p;
-	if ((GPLEV0 >> PIN_READY) & 1) { say("anpiram: already running\n"); return 0; }
 	// into the background: the console gets its prompt back
 	long pid = sys6(SYS_fork, 0, 0, 0, 0, 0, 0);
 	if (pid != 0) {
@@ -145,6 +145,16 @@ static inline void     gpio_clr(uint32_t m)         { GPCLR0 = m; }
 static inline void     gpio_fsel(int r, uint32_t v) { GPFSEL(r) = v; }
 static inline uint32_t gpio_fsel_get(int r)         { return GPFSEL(r); }
 #endif
+
+// about 20 us or more between READY edges (one GPIO read is 50 ns or more)
+static void pulse_delay(void)
+{
+#ifdef HOSTTEST
+	pi_sim_wait(16);
+#else
+	for (int i = 0; i < 400; i++) (void)gpio_lev();
+#endif
+}
 
 // function-select fields: 3 bits per pin, 000 input, 001 output
 static uint32_t field_mask(uint32_t pins, int reg, uint32_t val)
@@ -192,6 +202,12 @@ int ENTRY(void)
 	// start with ACK = REQ: nothing pending
 	uint32_t req = (gpio_lev() >> PIN_REQ) & 1;
 	ack(req);
+	// announce: eight pulses on READY, then high (the FPGA arms on these,
+	// not on the level, which the Pi's own system might drive)
+	for (int i = 0; i < 8; i++) {
+		gpio_set(1u << PIN_READY); pulse_delay();
+		gpio_clr(1u << PIN_READY); pulse_delay();
+	}
 	gpio_set(1u << PIN_READY);
 
 	for (;;) {
