@@ -135,9 +135,9 @@ assign ps2_pin6_io = ps2_clk_low[1] ? 1'b0 : 1'bz;
 assign ps2_pin2_io = ps2_dat_low[1] ? 1'b0 : 1'bz;
 
 wire [27:0] pi_out, pi_oe;
-genvar gi;
-generate for (gi = 0; gi < 28; gi = gi + 1) begin : accel
-	assign accel_io[gi] = pi_oe[gi] ? pi_out[gi] : 1'bz;
+genvar pg;
+generate for (pg = 0; pg < 28; pg = pg + 1) begin : accel
+	assign accel_io[pg] = pi_oe[pg] ? pi_out[pg] : 1'bz;
 end endgenerate
 
 amiganext_core core
