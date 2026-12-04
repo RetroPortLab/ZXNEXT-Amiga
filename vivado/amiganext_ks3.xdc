@@ -32,6 +32,11 @@ set_false_path -from [get_ports {btn_* joyp* keyb_col_i* ps2_* sd_miso_i}]
 set_false_path -to   [get_ports {keyb_row_o* joysel_o joyp7_o audio* rgb_* hsync_o vsync_o vgaclk* ps2_* sd_* esp_* bus_int_n_o flash_cs_n_o}]
 set_false_path -to   [get_ports {ram_*}]
 set_false_path -from [get_ports {ram_data_io*}]
+# the Amiga clocks (MMCM) and the HDMI clocks (PLL) are unrelated; every
+# crossing between them goes through a synchroniser or is quasi-static
+set_clock_groups -asynchronous \
+  -group [get_clocks -of_objects [get_pins clocks/mmcm/CLKOUT*]] \
+  -group [get_clocks -of_objects [get_pins clocks/pll/CLKOUT*]]
 
 
 # ---- pins

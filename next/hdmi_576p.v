@@ -200,7 +200,7 @@ always @(posedge clk_pix or posedge rst)
 	else     rst_pix <= {rst_pix[2:0], 1'b0};
 
 wire [9:0] tmds0, tmds1, tmds2;
-hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VIC(17), .VIC_ALT(0)) tx
+hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VIC(17), .VIC_ALT(2)) tx
 (
 	.clk     (clk_pix),
 	.reset   (rst_pix[3]),
@@ -212,7 +212,7 @@ hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VI
 	.audio_l (smp_pix[31:16]),
 	.audio_r (smp_pix[15:0]),
 	.dvi_mode(dvi_mode),
-	.vic_alt (m480),           // 480p here is 866 clocks per line, not CEA: no video code
+	.vic_alt (m480),           // 480p: VIC 2, 720x480p 4:3, so screens keep the 4:3 shape
 	.tmds0   (tmds0),
 	.tmds1   (tmds1),
 	.tmds2   (tmds2)
