@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 struct Hdmi {
@@ -16,6 +17,7 @@ struct Hdmi {
 	uint32_t acr_n = 0, acr_cts = 0;
 	std::vector<int16_t> left;   // decoded audio samples (L)
 	uint64_t video_pixels = 0, video_mismatch = 0, first_mm = 0, last_mm = 0;
+	uint64_t mm_after = getenv("HDMI_MM_AFTER") ? strtoull(getenv("HDMI_MM_AFTER"), 0, 10) : 600000;
 	uint32_t rgb_hist[4] = {0,0,0,0}; int de_hist[4] = {0,0,0,0};
 	int vline = 0, vcol = 0, vs_prev = 0, de_prev2 = 0;
 	Hdmi() {
@@ -113,7 +115,7 @@ struct Hdmi {
 			video_pixels++;
 			uint32_t got = (tmds_decode(q2) << 16) | (tmds_decode(q1) << 8) | tmds_decode(q0);
 			// the first frame after reset is ignored (the transmitter is still learning the timing)
-			if (got != rgb_hist[3] && video_pixels > 600000) { if (!video_mismatch) first_mm = video_pixels; last_mm = video_pixels; video_mismatch++;
+			if (got != rgb_hist[3] && video_pixels > mm_after) { if (!video_mismatch) first_mm = video_pixels; last_mm = video_pixels; video_mismatch++;
 				if (video_mismatch < 10) printf("[tb] mismatch at line %d col %d: got %06X expected %06X\n", vline, vcol, got, rgb_hist[3]); }
 		}
 		last = VIDEO; pre_run = 0;

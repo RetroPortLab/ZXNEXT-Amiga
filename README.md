@@ -1,18 +1,25 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.16.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.17.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.16; a release zip may be a version or two behind it).
+(the source here is 0.12.17; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.17:** NTSC screens over HDMI. When the Amiga switches to NTSC (60 Hz),
+as AmigaVision and many WHDLoad games do, HDMI now changes to 720 x 480 at 60 Hz
+instead of losing the signal, and changes back to 720 x 576 for PAL. The screen goes
+blank for a moment at each change while the monitor re-syncs. Screen modes of any
+other shape (programmable-beam modes such as DblPAL or Multiscan) still have no proper
+picture, but the HDMI signal now stays up.
 
 **New in 0.12.16:** exFAT cards. `/amiga` can be on an exFAT card, which is how Windows
 formats cards above 32 GB, so a large second card works without reformatting. The card
@@ -47,7 +54,7 @@ and build fixes (see the [release notes](https://github.com/RetroPortLab/ZXNEXT-
 
 Both cores have:
 
-- **Video:** HDMI at 720 x 576, 50 Hz, with sound; VGA at 31 kHz, or 15 kHz RGB for SCART.
+- **Video:** HDMI at 720 x 576, 50 Hz (720 x 480, 60 Hz for NTSC screens), with sound; VGA at 31 kHz, or 15 kHz RGB for SCART.
 - **Drives:** floppy disks (`.adf`) and hard disks (`.hdf`) from the SD card.
 - **Input:** a PS/2 keyboard and mouse, the Next's own keyboard, and two joystick ports.
 - **Menu:** an on-screen menu for disks, machine type, video and controls, with colour, icons and a help bar.
@@ -263,8 +270,10 @@ CD music plays through HDMI and the Next's audio out, mixed with the Amiga's sou
 
 ## Video options
 
-HDMI is always 720 x 576 at 50 Hz. The KS3 has no memory free for a frame
-buffer, so there is no 720p or 1080p scaling (which also keeps the delay to a few lines).
+HDMI is 720 x 576 at 50 Hz for PAL screens and 720 x 480 at 60 Hz for NTSC ones
+(strictly 59.4 Hz, with lines a few pixels longer than standard 480p, to match the
+Amiga exactly). The KS3 has no memory free for a frame buffer, so there is no 720p or
+1080p scaling (which also keeps the delay to a few lines).
 
 | Option | Choices | Notes |
 | --- | --- | --- |
@@ -355,7 +364,7 @@ are on until the menu software starts, then follow the **Status boxes** video op
 
 - **CPU:** the AGA core's 68020 isn't cycle exact; use the A500 core for timing-sensitive demos and games.
 - **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core).
-- **HDMI:** 576p only, with no scaling to 720p or 1080p.
+- **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Productivity) show no proper picture.
 - **CD images:** CHD isn't supported directly; convert to `.cue`/`.bin`.
 - **Archives:** `.lha` files must be unpacked onto a hard disk image on a PC.
 - **CD32 FMV:** needs the SD card to keep up with double-speed CD (300 KB/s); if FMV stutters, try a faster SD card or CPU: 68020 turbo.
@@ -379,6 +388,8 @@ sim/build.sh                     # A500 core: verilator (pip install verilator),
 AGA=1 sim/build.sh               # AGA core: also pip install pyghdl (TG68K VHDL -> Verilog)
 sim/hdmi_test.sh                 # 576p HDMI output at the real clock ratio
 HDMI_DEFS=-DHDMI_FIT sim/hdmi_test.sh
+HDMI_MM_AFTER=1200000 HDMI_DEFS=+define+SRC_NTSC sim/hdmi_test.sh   # NTSC source -> 480p
+HDMI_DEFS=+define+SRC_SWITCH sim/hdmi_test.sh                      # PAL/NTSC/odd changes
 sim/cd32_test.sh game.cue        # CD32: Akiko commands and sector DMA from a CD image
 ```
 
@@ -408,7 +419,7 @@ next/          Next-specific parts written for this port:
   cd32.v            Akiko + CD audio + Akiko DMA on the SRAM CPU port
   host_soc.v        PicoRV32 control CPU (replaces MiSTer's ARM), SD burst reads
   linedoubler.v     15 kHz to 31 kHz, plus scanlines in amiganext_core.v
-  hdmi_576p.v       720x576p50 HDMI from its own PLL, line buffer, Next-style serialiser
+  hdmi_576p.v       720x576p50 / 720x480p60 HDMI from its own PLL, line buffer, Next-style serialiser
   hdmi/hdmi_tx.sv   HDMI transmitter with audio (packets from hdl-util/hdmi)
   host_ide.v        Gayle IDE registers on the control CPU's host port
   next_io.v         membrane keyboard, joysticks and Mega Drive pads, PS/2, sigma-delta audio

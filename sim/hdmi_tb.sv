@@ -28,13 +28,31 @@ initial forever begin                               // 36.32 ns  (227 units), x5
 end
 
 // ---------------------------------------------------------------- source
+`ifdef SRC_NTSC
+localparam HT = 910, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;
+localparam OHT = 866, OVT = 524, ODE = 480;   // 480p (htotal averages 865.9)
+`else
 localparam HT = 908, VT = 624, HDE = 80, VDE = 30, NX = 754, NY = 566;
+localparam OHT = 864, OVT = 624, ODE = 576;
+`endif
 reg [10:0] hc = 0; reg [9:0] vc = 0;
-always @(posedge clk_sys) begin
-	hc <= (hc == HT - 1) ? 11'd0 : hc + 1'd1;
-	if (hc == HT - 1) vc <= (vc == VT - 1) ? 10'd0 : vc + 1'd1;
+`ifdef SRC_SWITCH
+// PAL, then NTSC, then an odd 312-line frame (as a programmable-beam mode
+// might give), then PAL again
+reg [10:0] ht = 908; reg [9:0] vt = 624;
+initial begin
+	#(64'd60_000_000_000)  begin ht = 910; vt = 524; end
+	#(64'd60_000_000_000)  begin ht = 908; vt = 312; end
+	#(64'd30_000_000_000)  begin ht = 908; vt = 624; end
 end
-wire        de_in = hc >= HDE && hc < HDE + NX && vc >= VDE && vc < VDE + NY;
+`else
+wire [10:0] ht = HT; wire [9:0] vt = VT;
+`endif
+always @(posedge clk_sys) begin
+	hc <= (hc >= ht - 1) ? 11'd0 : hc + 1'd1;
+	if (hc >= ht - 1) vc <= (vc >= vt - 1) ? 10'd0 : vc + 1'd1;
+end
+wire        de_in = hc >= HDE && hc < HDE + NX && vc >= VDE && vc < VDE + NY && vc < vt - 4;
 wire        vs_in = vc < 3;
 wire [9:0]  ly    = vc - VDE;
 wire [10:0] lx    = hc - HDE;
@@ -83,13 +101,13 @@ always @(posedge clk_pix) begin
 	hs_d <= dut.hs_o; vs_d <= dut.vs_o; de_d <= dut.de_o;
 	hcnt <= hcnt + 1;
 	if (dut.hs_o && !hs_d) begin
-		if (frames >= 2 && hcnt != 864) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+		if (frames >= 2 && (hcnt > OHT || hcnt + 1 < OHT)) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
 		hcnt <= 1; lcnt <= lcnt + 1;
 	end
 	if (dut.vs_o && !vs_d) begin
 		if (frames >= 2) begin
-			if (lcnt != 624) begin errs = errs + 1; $display("frame %0d: %0d lines", frames, lcnt); end
-			if (de_lines != 576) begin errs = errs + 1; $display("frame %0d: %0d DE lines", frames, de_lines); end
+			if (lcnt != OVT) begin errs = errs + 1; $display("frame %0d: %0d lines", frames, lcnt); end
+			if (de_lines != ODE) begin errs = errs + 1; $display("frame %0d: %0d DE lines", frames, de_lines); end
 		end
 		frames <= frames + 1; lcnt <= 0; de_lines <= 0;
 	end
@@ -132,14 +150,43 @@ always @* begin
 	ser_bad = bounds - ser_ok;
 end
 
+`ifdef SRC_SWITCH
+// the monitor's view: a vsync at least every 626 lines, and lines of 864-866
+// clocks except where the output re-aligned to a new mode
+integer sw_vs = 0, sw_gap = 0, sw_maxgap = 0, sw_hc = 0, sw_badline = 0, sw_long = 0;
+reg sw_vsd = 0, sw_hsd = 0;
+always @(posedge clk_pix) if (!dut.rst_pix[3]) begin
+	sw_vsd <= dut.vs_o; sw_hsd <= dut.hs_o;
+	sw_gap <= sw_gap + 1; sw_hc <= sw_hc + 1;
+	if (dut.vs_o && !sw_vsd) begin
+		if (sw_vs > 0 && sw_gap > sw_maxgap) sw_maxgap = sw_gap;
+		if (sw_vs > 0 && sw_gap > 626 * 866) sw_long = sw_long + 1;
+		$display("[sw] %0t ms: vsync, frame %0d clocks (%0d lines), mode %0s", $time / 1000000000, sw_gap, sw_gap / (dut.m480 ? 866 : 864), dut.m480 ? "480p" : "576p");
+		sw_vs <= sw_vs + 1; sw_gap <= 0;
+	end
+	if (dut.hs_o && !sw_hsd) begin
+		if (sw_vs > 1 && (sw_hc < 864 || sw_hc > 866)) sw_badline = sw_badline + 1;
+		sw_hc <= 1;
+	end
+end
+initial begin
+	#(64'd260_000_000_000);
+	$display("[sw] vsyncs %0d, longest frame %0d clocks, long frames %0d, odd lines %0d, final mode %0s", sw_vs, sw_maxgap, sw_long, sw_badline, dut.m480 ? "480p" : "576p");
+	// a long frame is allowed only where the output re-aligns: at start-up and at each of the two mode changes
+	if (sw_vs >= 12 && sw_maxgap <= 1300 * 866 && sw_long <= 3 && sw_badline <= 12 && !dut.m480) $display("HDMI SWITCH PASS");
+	else $display("HDMI SWITCH FAIL");
+	$finish;
+end
+`else
 integer ok;
 initial begin
 	#(64'd90_000_000_000);
 	$display("frames %0d  boundaries %0d  pixels ok %0d  serial words ok %0d bad %0d  errors %0d", frames, bounds, pix_ok, ser_ok, ser_bad, errs);
 	ok = hdmi_report(26990, 27010);
-	if (ok && errs == 0 && frames >= 3 && pix_ok > 800000 && ser_bad == 0 && ser_ok > 100000) $display("HDMI576 PASS");
-	else $display("HDMI576 FAIL");
+	if (ok && errs == 0 && frames >= 3 && pix_ok > 800000 && ser_bad == 0 && ser_ok > 100000) $display("HDMI PASS");
+	else $display("HDMI FAIL");
 	$finish;
 end
+`endif
 
 endmodule

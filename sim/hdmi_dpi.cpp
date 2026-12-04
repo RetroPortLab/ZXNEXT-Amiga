@@ -13,7 +13,7 @@ extern "C" int hdmi_report(int lo_cts, int hi_cts)
 	       (unsigned long long)hdmi.packets, (unsigned long long)hdmi.bad_ecc, (unsigned long long)hdmi.bad_structure,
 	       (unsigned long long)hdmi.types[1], hdmi.acr_n, hdmi.acr_cts, (unsigned long long)hdmi.types[2],
 	       (unsigned long long)hdmi.types[0x82], (unsigned long long)hdmi.types[0x84], (unsigned long long)hdmi.types[0x83]);
-	printf("[hdmi] %d audio samples, %d steps off the sawtooth; video %llu pixels, %llu mismatches\n",
+	printf("[hdmi] mm %llu..%llu\n", (unsigned long long)hdmi.first_mm, (unsigned long long)hdmi.last_mm); printf("[hdmi] %d audio samples, %d steps off the sawtooth; video %llu pixels, %llu mismatches\n",
 	       n, bad, (unsigned long long)hdmi.video_pixels, (unsigned long long)hdmi.video_mismatch);
 	return hdmi.bad_ecc == 0 && hdmi.bad_structure == 0 && hdmi.acr_n == 6144 &&
 	       (int)hdmi.acr_cts >= lo_cts && (int)hdmi.acr_cts <= hi_cts && n > 1000 && bad <= n / 200 &&

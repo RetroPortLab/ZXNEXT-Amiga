@@ -15,7 +15,8 @@ module hdmi_tx
 	parameter real VIDEO_RATE = 28.375E6,
 	parameter int  VIDEO_RATE_HZ = 28375000,
 	parameter int  AUDIO_RATE = 48000,
-	parameter int  VIC = 0              // CEA-861 video code (0 = none)
+	parameter int  VIC = 0,             // CEA-861 video code (0 = none)
+	parameter int  VIC_ALT = -1         // code sent while vic_alt is high (-1: VIC always)
 )
 (
 	input  logic        clk,          // pixel clock
@@ -28,6 +29,7 @@ module hdmi_tx
 	input  logic [15:0] audio_l,
 	input  logic [15:0] audio_r,
 	input  logic        dvi_mode,     // 1 = plain DVI, no data islands
+	input  logic        vic_alt,      // send VIC_ALT in place of VIC (leave unconnected if unused)
 	output logic [9:0]  tmds0,        // blue
 	output logic [9:0]  tmds1,        // green
 	output logic [9:0]  tmds2         // red
@@ -144,6 +146,8 @@ logic [15:0] audio_word [1:0];
 assign audio_word[0] = audio_l;
 assign audio_word[1] = audio_r;
 
+wire [6:0] vic_now = (VIC_ALT >= 0 && vic_alt == 1'b1) ? 7'(VIC_ALT) : 7'(VIC);
+
 packet_picker #(
 	.VIDEO_ID_CODE(VIC),
 	.VIDEO_RATE(VIDEO_RATE),
@@ -155,7 +159,7 @@ packet_picker #(
 	.PRODUCT_DESCRIPTION({"AmigaNext", 56'd0}),
 	.SOURCE_DEVICE_INFORMATION(8'h08)    // PC general
 ) packet_picker (
-	.clk_pixel(clk), .audio_ce(audio_ce), .reset(reset),
+	.clk_pixel(clk), .audio_ce(audio_ce), .reset(reset), .vic(vic_now),
 	.video_field_end(video_field_end), .packet_enable(packet_enable),
 	.packet_pixel_counter(packet_pixel_counter), .audio_sample_word(audio_word),
 	.header(header), .sub(sub)
