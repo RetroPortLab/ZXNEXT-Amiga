@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.28"
+#define VERSION "AmigaNext 0.12.29"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -409,9 +409,12 @@ static void pi_puts(const char *s)
 	while (*s) { while (UART & 1) ; UART = (uint8_t)*s++; }
 }
 
+static uint8_t pi_state;                // for the menu: 0 no Pi console found, 1 the program did not start, 2 it started
+
 static void pi_start(void)
 {
 	PI_CTRL = 0;                               // bridge off while the program is (re)started
+	pi_state = 0;
 	if (!(PI_CTRL & 1)) { printf_("pi: no Pi serial console\n"); return; }
 	printf_("pi: starting the memory program through the Pi's console\n");
 	while (UART & 1) ;
@@ -441,6 +444,7 @@ static void pi_start(void)
 	uint32_t t0 = MS_TIMER;
 	while (!(PI_CTRL & 2) && MS_TIMER - t0 < 3000) ;
 	if (!(PI_CTRL & 2)) PI_CTRL = 0;
+	pi_state = (PI_CTRL & 2) ? 2 : 1;
 	printf_("pi: memory program %s\n", (PI_CTRL & 2) ? "running: 4 MB board" : "did not start");
 }
 
@@ -715,7 +719,11 @@ static void draw_menu(void)
 				break; }
 			case MI_CHIP:    osd_item(l, IC_CHIPSET, "Chipset", chipset_name(), sel, 1); break;
 			case MI_CHIPRAM: osd_item(l, IC_RAM, "Chip RAM", chipram_names[chipram], sel, 1); break;
-			case MI_EXTRAM:  osd_item(l, IC_RAM, "Extra RAM", extram_names[extram], sel, 1); break;
+			case MI_EXTRAM:
+				// the Pi memory board, while its program is running, is 4 MB more
+				if (aga_build && (PI_CTRL & 2)) { snprintf_(v, sizeof(v), "%s + 4M Pi", extram_names[extram]); osd_item(l, IC_RAM, "Extra RAM", v, sel, 1); }
+				else osd_item(l, IC_RAM, "Extra RAM", extram_names[extram], sel, 1);
+				break;
 			case MI_CPU:     osd_item(l, IC_CPU, "CPU", aga_build ? cpu_names[cputype] : "68000 exact", sel, aga_build); break;
 			case MI_VIDEO:   osd_item(l, IC_VIDEO, "Video", "\x1f", sel, 0); break;
 			case MI_OPTS:    osd_item(l, IC_JOYSTICK, "Controls and audio", "\x1f", sel, 0); break;
@@ -735,6 +743,13 @@ static void draw_menu(void)
 			draw_footer(v, e != 0);
 		}
 		else if (menu_sel <= MI_HD1) draw_footer(live_cd32 && menu_sel == MI_DF1 ? "Enter choose CD   Del eject" : "Enter choose   Del eject", 0);
+		else if (menu_sel == MI_EXTRAM && aga_build && !pending) {
+			// the Pi memory board's state, on the line it belongs to
+			if (PI_CTRL & 2)        draw_footer("Pi memory: running, 4 MB", 0);
+			else if (pi_state == 2) draw_footer("Pi memory: stopped", 1);
+			else if (pi_state == 1) draw_footer("Pi memory: did not start", 1);
+			else                    draw_footer("Pi memory: no Pi console found", 0);
+		}
 		else if (menu_sel >= MI_MACHINE && menu_sel <= MI_CPU && menu_sel != MI_KICK) draw_footer(pending ? "\x1e \x1f change   Apply when done" : "\x1e \x1f change   Esc close", 0);
 		else if (pending) draw_footer(menu_sel == MI_RESET ? "Enter apply and reset" : "Changes wait for Apply", 0);
 		else draw_footer("Enter select   Esc close", 0);

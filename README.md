@@ -1,18 +1,23 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.28.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.29.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.28; a release zip may be a version or two behind it).
+(the source here is 0.12.29; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.29:** the menu shows the Pi memory board (AGA core). **Extra RAM** reads, for
+example, `1M fast + 4M Pi` while the Pi's memory program is running, and with that line
+selected the bar at the bottom says `Pi memory: running, 4 MB`, `did not start` (the Pi
+answered but the program is not running), `stopped`, or `no Pi console found`.
 
 **New in 0.12.28:** HDMI for screen modes with 27-31 kHz lines (DblPAL, DblNTSC, Multiscan,
 Euro72 and other programmable-beam modes). They are sent over HDMI with the Amiga's own
@@ -231,7 +236,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | Kickstart | Pick a Kickstart by hand |
 | Chipset | OCS, ECS, AGA, CD32 (AGA and CD32 on the AGA core only) |
 | Chip RAM | 512K, 1M, 1.5M, 2M |
-| Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core) |
+| Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). `+ 4M Pi` is added while the [Pi memory](#pi-memory) board is running; select the line to see the Pi's state at the bottom |
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
 | Controls and audio | Joystick port swap, HDMI audio, buttons as keys |
@@ -503,6 +508,7 @@ fast RAM, kept in the Pi's own memory:
   off, and it takes over the pins of AlpineNext's SPI link (GPIO 7-11) and of NextPi's audio. Switch the Next off and on again before
   using NextPi features (TZX loading, SID music) in the Spectrum core.
 - **No Pi, or no NextPi console:** the core carries on without it (2 MB chip + 1 MB fast).
+- **Is it running?** The menu's Extra RAM line shows `+ 4M Pi`, and the bar at the bottom gives the Pi's state when that line is selected.
 - The serial console must be at NextPi's normal 115,200 baud (not changed with `.pisend -U`).
 - **A Pi card of its own** works too: copy `pi/sdcard/` onto a FAT32 card for the Pi
   (a bare-metal build that starts at power-on, no NextPi).
