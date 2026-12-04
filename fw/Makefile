@@ -28,10 +28,10 @@ $(B)/fw.elf: $(OBJS) link.ld
 $(B)/fw.bin: $(B)/fw.elf
 	$(OBJCOPY) -O binary $< $@
 
-# one 32-bit little-endian word per line for $readmemh, padded to 96 KB
+# one 32-bit little-endian word per line for $readmemh, padded to 128 KB
 $(B)/fw.hex: $(B)/fw.bin
-	python3 tools/bin2hex.py $< $@ 24576
-	@echo "firmware: $$(stat -c %s $<) bytes of 98304"
+	python3 tools/bin2hex.py $< $@ 32768
+	@echo "firmware: $$(stat -c %s $<) bytes of 131072"
 
 clean:
 	rm -rf build build_sim

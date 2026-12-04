@@ -14,7 +14,7 @@
 #include "cdimg.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.15"
+#define VERSION "AmigaNext 0.12.16"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -679,7 +679,7 @@ static void draw_menu(void)
 		}
 		// group the lines: drives, machine, pages, actions
 		osd_rule(1 + MI_HD1); osd_rule(1 + MI_CPU); osd_rule(1 + MI_OPTS);
-		if (!sd_mounted) draw_footer("No SD card / FAT32", 1);
+		if (!sd_mounted) draw_footer("No SD card (FAT32 or exFAT)", 1);
 		else if (cd32 && !cd32_kick[0]) draw_footer("Put cd32.rom in /amiga/", 1);
 		else if (!cd32 && !kick_path[0]) draw_footer("Put kick.rom in /amiga/", 1);
 		else if ((menu_sel == MI_HD0 || menu_sel == MI_HD1) && ide_present(menu_sel - MI_HD0)) {

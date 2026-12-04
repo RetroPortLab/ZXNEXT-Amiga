@@ -1,18 +1,22 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.15.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.16.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.15; a release zip may be a version or two behind it).
+(the source here is 0.12.16; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.16:** exFAT cards. `/amiga` can be on an exFAT card, which is how Windows
+formats cards above 32 GB, so a large second card works without reformatting. The card
+the Next boots from must still be FAT32, as NextZXOS needs. (NTFS is not supported.)
 
 **New in 0.12.15** (0.12.8 to 0.12.15):
 
@@ -78,6 +82,9 @@ card the Next boots from (SD0) if it has `/amiga`, otherwise the second card
 (SD1). In the file lists, the top of a card shows the other card as a folder
 (**SD card 0** / **SD card 1**), so disks can come from both.
 
+Cards can be FAT32 or exFAT. The card the Next boots from has to stay FAT32 (NextZXOS
+needs it), so exFAT is for a second card. NTFS cards are not read.
+
 ## Building the cores (Windows)
 
 Each core takes Vivado roughly 10 to 20 minutes. The menu software comes
@@ -113,12 +120,12 @@ ends with **0 Critical Warnings** and `AmigaNext: wrote ... (A500 core)` or
 An Issue 5 board loads extra cores from files named `core3.bit`.
 
 1. Copy `amiganext.bit` to `/machines/Amiga/core3.bit`, and `amiganext_aga.bit` to `/machines/Amiga AGA/core3.bit`.
-2. Copy the `core.cfg` and `core.nxi` from `sdcard/machines/amiga/` and `sdcard/machines/amigaaga/` into those folders. `core.cfg` names the core and gives the maker, year and author; `core.nxi` is its picture. The "Select Core" screen of the 26.11 firmware shows both; older firmware shows only the name. Each build writes the version onto the end of the name in `core.cfg` (for example "Amiga A500 0.12.15"), so copy `core.cfg` again with each new `core3.bit`.
+2. Copy the `core.cfg` and `core.nxi` from `sdcard/machines/amiga/` and `sdcard/machines/amigaaga/` into those folders. `core.cfg` names the core and gives the maker, year and author; `core.nxi` is its picture. The "Select Core" screen of the 26.11 firmware shows both; older firmware shows only the name. Each build writes the version onto the end of the name in `core.cfg` (for example "Amiga A500 0.12.16"), so copy `core.cfg` again with each new `core3.bit`.
 3. Copy your Kickstarts and disks into `/amiga/`.
 4. Hold **C** while doing a hard reset, choose the core, and flash it. When updating, choose **Update** (or **Update and start**): the Next runs the copy in its flash, so a new `core3.bit` does nothing until it is flashed.
 5. Start it from the same screen, or from NextZXOS with `.CORE`.
 
-The menu's title bar shows the version (**AmigaNext 0.12.15**) on the left and the
+The menu's title bar shows the version (**AmigaNext 0.12.16**) on the left and the
 core on the right (**A500**, **AGA** or **CD32**). To return to NextZXOS, hold the Next's **Reset** button for 2 seconds.
 
 ## The menu

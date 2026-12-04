@@ -7,7 +7,7 @@
 // the Minimig core over the same 16-bit host port the ARM uses.
 //
 // Memory map
-//   0x0000_0000  96 KB block RAM (code, data, stack), loaded from fw.hex
+//   0x0000_0000  128 KB block RAM (code, data, stack), loaded from fw.hex
 //   0x1000_0000  peripherals (32-bit registers, see below)
 //
 // GPL-3.0
@@ -128,7 +128,8 @@ picorv32 #(
 );
 
 // ---------------------------------------------------------------- RAM
-(* ram_style = "block" *) reg [31:0] ram [0:24575];
+// 32768 words: the 32 block RAMs a 96 KB memory already took hold 128 KB
+(* ram_style = "block" *) reg [31:0] ram [0:32767];
 initial $readmemh(FW_HEX, ram);
 
 wire        sel_ram = (mem_addr[31:28] == 4'h0);
