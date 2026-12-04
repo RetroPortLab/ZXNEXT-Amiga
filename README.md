@@ -285,6 +285,7 @@ buffer, so there is no 720p or 1080p scaling (which also keeps the delay to a fe
 | Extend + 1 to 0 | F1 to F10 |
 | Extend + Enter | Opens the menu |
 | Extend + True Video | Tab |
+| Extend + Delete | Del |
 | Extend + J | `-` |
 | Extend + L | `=` |
 | Extend + K | `+` |
