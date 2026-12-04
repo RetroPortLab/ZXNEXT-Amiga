@@ -409,7 +409,8 @@ static int readhdd(drive_t *drive, uint32_t lba, int cnt)
 
 static int seek_lba(drive_t *d, uint32_t lba)
 {
-	return f_lseek(&d->f, (lba <= d->offset ? 0 : lba - d->offset) * 512) == FR_OK;
+	// 64-bit: sectors past 4 GB (lba 8388608 on) must not wrap round to the start
+	return f_lseek(&d->f, (FSIZE_t)(lba <= d->offset ? 0 : lba - d->offset) * 512) == FR_OK;
 }
 
 // ------------------------------------------------------------ commands
