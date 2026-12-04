@@ -32,7 +32,12 @@ module tb
 	output        pcm_ce,
 	output  [9:0] tmds0,
 	output  [9:0] tmds1,
-	output  [9:0] tmds2
+	output  [9:0] tmds2,
+
+	// Raspberry Pi header: levels from main.cpp's Pi model, FPGA drive out
+	input  [27:0] pi_in,
+	output [27:0] pi_out,
+	output [27:0] pi_oe
 );
 
 wire [20:0] sram_a;
@@ -264,7 +269,10 @@ amiganext_core core
 	.pcm_l       (pcm_l),
 	.pcm_r       (pcm_r),
 	.pcm_ce      (pcm_ce),
-	.misc        (misc)
+	.misc        (misc),
+	.pi_in       (pi_in),
+	.pi_out      (pi_out),
+	.pi_oe       (pi_oe)
 );
 
 wire [15:0] pcm_l, pcm_r;
@@ -286,6 +294,21 @@ hdmi_tx #(.VIDEO_RATE(28.375E6), .AUDIO_RATE(48000)) hdmi
 	.tmds1   (tmds1),
 	.tmds2   (tmds2)
 );
+
+`ifdef AMIGA_AGA
+// Pi memory board: the first accesses, for debugging
+integer npi = 0;
+reg pi_ack_d = 0;
+always @(posedge clk_sys) begin
+	pi_ack_d <= core.pi_ack_t;
+	if (core.pi_ack_t != pi_ack_d && npi < 60) begin
+		npi = npi + 1;
+		$display("[pi] %s %06X u%b l%b w%04X r%04X", core.pi_we ? "wr" : "rd", {2'b01, core.pi_addr, 1'b0},
+		         ~core.pi_u_n, ~core.pi_l_n, core.pi_wdata, core.pi_rdata);
+	end
+end
+
+`endif
 
 endmodule
 

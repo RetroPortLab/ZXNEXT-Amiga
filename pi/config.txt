@@ -1,0 +1,6 @@
+# AmigaNext Pi memory (bare metal, Pi Zero)
+kernel=piram.img
+arm_freq=1000
+force_turbo=1
+disable_splash=1
+boot_delay=0

@@ -59,6 +59,8 @@ module host_soc #(
 	output reg  [7:0] post_code = 0,
 	output            trap,
 	output reg  [7:0] misc = 0,      // [0] scanlines, [1] VGA 50 Hz only, ...
+	output reg        pi_uart = 0,   // the UART goes to the Pi's serial console
+	input       [1:0] pi_status,     // [0] Pi serial TX idle high (a Pi is there), [1] Pi memory program running
 
 	// SRAM test port (A500 build, while the Amiga is halted)
 	output reg        tst_req_t = 0,
@@ -302,6 +304,7 @@ always @(posedge clk) begin
 				6'h0A: {ps2_dat_low, ps2_clk_low} <= mem_wdata[3:0];
 				6'h0B: if (!uart_busy) begin uart_sr <= {1'b1, mem_wdata[7:0], 1'b0}; uart_n <= 4'd10; uart_div <= 0; end
 				6'h0C: misc <= mem_wdata[7:0];
+				6'h1D: pi_uart <= mem_wdata[0];
 				6'h12: post_code <= mem_wdata[7:0];
 				6'h0F: {tst_fast, tst_addr} <= {mem_wdata[24], mem_wdata[23:1]};   // byte address, [24] fast block
 				6'h10: begin tst_wdata <= mem_wdata[15:0]; tst_we <= 1; tst_req_t <= ~tst_req_t; end
@@ -343,6 +346,7 @@ always @(posedge clk) begin
 				6'h18: begin mem_rdata_io <= bout; bout_v <= 0; end
 				6'h1A: mem_rdata_io <= {10'd0, joy_raw};
 				6'h1C: mem_rdata_io <= {31'd0, |bcrc};          // 1 = the last burst failed its CRC
+				6'h1D: mem_rdata_io <= {30'd0, pi_status};
 				default: mem_rdata_io <= 32'd0;
 			endcase
 			io_ack <= 1;

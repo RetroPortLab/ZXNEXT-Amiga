@@ -12,9 +12,10 @@
 #include "ide.h"
 #include "fatfs/ff.h"
 #include "cdimg.h"
+#include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.18"
+#define VERSION "AmigaNext 0.12.19"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -396,6 +397,37 @@ static void apply_config(int reload_kick)
 	spi_uio_cmd16(UIO_MM2_JOY, (joyswap ? 0x08 : 0) | (cd32 ? 0x04 : 0));   // swap ports; CD32 pads
 	input_set_joymap(keymap, !joyswap);   // Minimig: _joy1 (Next port 2) feeds Amiga port 2 unless swapped
 	if (cd32) cd32_init();
+}
+
+// ------------------------------------------------------------ Pi memory (AGA)
+// The Next's Pi Zero becomes a 4 MB memory board (next/pi_bridge.v) while
+// pi/piram.c runs on it.  Under NextPi it is typed into the Pi's serial
+// console as base64 and started, before the Amiga starts (the board is
+// only offered by autoconfig if it is running at that moment).
+static void pi_puts(const char *s)
+{
+	while (*s) { while (UART & 1) ; UART = (uint8_t)*s++; }
+}
+
+static void pi_start(void)
+{
+	uint32_t st = PI_CTRL;
+	if (st & 2) { printf_("pi: memory program already running\n"); return; }
+	if (!(st & 1)) { printf_("pi: no Pi serial console\n"); return; }
+	printf_("pi: starting the memory program through NextPi\n");
+	while (UART & 1) ;
+	PI_CTRL = 1;                               // from here the UART types into NextPi
+	pi_puts("\x03\r");                         // Ctrl-C, in case something is running
+	delay_ms(300);
+	pi_puts("base64 -d >/tmp/anpiram <<'ANPI'\r");
+	for (int i = 0; pi_prog_b64[i]; i++) { pi_puts(pi_prog_b64[i]); pi_puts("\r"); delay_ms(5); }
+	pi_puts("ANPI\r");
+	pi_puts("chmod 755 /tmp/anpiram && /tmp/anpiram\r");
+	while (UART & 1) ;
+	PI_CTRL = 0;
+	uint32_t t0 = MS_TIMER;
+	while (!(PI_CTRL & 2) && MS_TIMER - t0 < 3000) ;
+	printf_("pi: memory program %s\n", (PI_CTRL & 2) ? "running: 4 MB board" : "did not start");
 }
 
 static void amiga_reset(void)
@@ -1148,6 +1180,7 @@ int main(void)
 	ide_open(2, 0);                    // secondary port: no drives, but answer its resets
 	ide_open(3, 0);
 	if (cd32 && cd_path[0]) set_cd(cd_path);
+	if (aga_build) pi_start();
 	apply_config(1);
 	if (df0[0]) InsertFloppy(&df[0], df0);
 	if (df1[0]) InsertFloppy(&df[1], df1);

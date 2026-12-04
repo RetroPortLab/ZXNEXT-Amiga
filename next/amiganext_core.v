@@ -65,7 +65,12 @@ module amiganext_core
 	output reg    pcm_ce,
 
 	output  [7:0] misc,
-	output [15:0] video_cfg
+	output [15:0] video_cfg,
+
+	// Raspberry Pi accelerator header (AGA build: Pi memory board)
+	input  [27:0] pi_in,
+	output [27:0] pi_out,
+	output [27:0] pi_oe
 );
 
 // ------------------------------------------------------------------ Amiga clock enables
@@ -121,6 +126,8 @@ wire [15:0] hak_din, hak_dout, cdda_din;
 wire  [6:0] hak_status;
 wire [15:0] cdda_l, cdda_r;
 
+wire        soc_uart_tx, pi_uart;     // control CPU UART, and whether it goes to the Pi
+
 `ifdef AMIGA_AGA
 localparam AGA_BUILD = 1'b1;
 
@@ -137,6 +144,15 @@ cpu_tg68k cpu
 	.cpucfg     (cpucfg),
 	.cachecfg   (cachecfg),
 	.fastram_en (|{memcfg[6], memcfg[5:4]}),
+	.pi_present (pi_present),
+	.pi_req_t   (pi_req_t),
+	.pi_ack_t   (pi_ack_t),
+	.pi_addr    (pi_addr),
+	.pi_we      (pi_we),
+	.pi_u_n     (pi_u_n),
+	.pi_l_n     (pi_l_n),
+	.pi_wdata   (pi_wdata),
+	.pi_rdata   (pi_rdata),
 	.bootrom    (bootrom),
 	.chip_addr  (cpu_addr),
 	.chip_dout  (chip_dout),
@@ -167,6 +183,34 @@ cpu_tg68k cpu
 	.ak_din     (ak_din),
 	.ak_dout    (ak_dout)
 );
+
+wire        pi_present, pi_req_t, pi_ack_t, pi_we, pi_u_n, pi_l_n;
+wire [21:1] pi_addr;
+wire [15:0] pi_wdata, pi_rdata;
+wire [27:0] br_out, br_oe;
+
+pi_bridge pi_bridge
+(
+	.clk     (clk_sys),
+	.reset   (~cpu_rst_n),
+	.req_t   (pi_req_t),
+	.ack_t   (pi_ack_t),
+	.addr    (pi_addr),
+	.we      (pi_we),
+	.u_n     (pi_u_n),
+	.l_n     (pi_l_n),
+	.wdata   (pi_wdata),
+	.rdata   (pi_rdata),
+	.present (pi_present),
+	.pi_in   (pi_in),
+	.pi_out  (br_out),
+	.pi_oe   (br_oe)
+);
+
+// GPIO 15 is the Pi's serial input: held idle (high) in the AGA core, and
+// the firmware's UART while it starts the Pi memory program through NextPi
+assign pi_out = {br_out[27:16], pi_uart ? soc_uart_tx : 1'b1, br_out[14:0]};
+assign pi_oe  = {br_oe[27:16], 1'b1, br_oe[14:0]};
 
 cd32 cd32
 (
@@ -215,6 +259,9 @@ cd32 cd32
 );
 `else
 localparam AGA_BUILD = 1'b0;
+wire   pi_present = 1'b0;
+assign pi_out    = 28'd0;
+assign pi_oe     = 28'd0;
 assign nmi_addr  = 32'd0;
 assign akiko_irq = 1'b0;
 assign hak_dout  = 16'd0;
@@ -479,6 +526,9 @@ next_joystick joy
 );
 
 
+reg [1:0] pi_txd_s = 0;
+always @(posedge clk_sys) pi_txd_s <= {pi_txd_s[0], pi_in[14]};
+
 // joystick pin 7 is always the Mega Drive pad select (it used to carry the
 // debug UART outside CD32 mode, which wireless pad receivers took as noise)
 assign uart_tx = joy_p7;
@@ -525,6 +575,8 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.joy_r          (joy_r),
 	.buttons        (btn_s2),
 	.uart_tx        (soc_uart_tx),
+	.pi_uart        (pi_uart),
+	.pi_status      ({pi_present, pi_txd_s[1]}),
 	.fdd_led        (fdd_led),
 	.aga_build      (AGA_BUILD),
 	.post_code      (post_code),

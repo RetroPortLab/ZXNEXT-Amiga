@@ -35,6 +35,7 @@
 #define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes
 #define SPI_BURST   REG(0x18)   // write: receive N bytes (0xFF out); read: next 32-bit word, first byte in [7:0]
 #define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16
+#define PI_CTRL     REG(0x1D)   // write [0] UART to the Pi's serial console; read [0] Pi serial idle high, [1] Pi memory running
 
 #define AKCS_CMD 0x1
 #define AKCS_SEC 0x3

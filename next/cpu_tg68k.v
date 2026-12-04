@@ -6,6 +6,8 @@
 // same TG68K instance, chip bus state machine, turbo logic and autoconfig,
 // without fx68k, Zorro III, RTG, Toccata and the caches.  The KS3 has 1 MB
 // left for fast RAM, autoconfigured as a 1 MB Zorro II board at $200000.
+// A second, 4 MB Zorro II board is the Raspberry Pi's memory (pi_bridge),
+// offered only while the Pi program is running.
 //
 // TG68K runs on clk_sys (28.375 MHz) and is only held while it waits for the
 // chip bus or the SRAM, so internal operations run at full speed.
@@ -22,6 +24,7 @@ module cpu_tg68k
 	input       [1:0] cpucfg,       // 0 68000, 1 68010, 3 68020
 	input       [2:0] cachecfg,     // [0] turbo chip, [1] turbo kick, [2] data too
 	input             fastram_en,   // offer the 1 MB Zorro II board
+	input             pi_present,   // offer the 4 MB Pi memory board
 	input             bootrom,
 
 	// Minimig chip bus
@@ -45,6 +48,16 @@ module cpu_tg68k
 	output reg        ram_l_n,
 	output reg [15:0] ram_wdata,
 	input      [15:0] ram_rdata,
+
+	// Pi memory board (pi_bridge), toggle handshake
+	output reg        pi_req_t = 0,
+	input             pi_ack_t,
+	output reg [21:1] pi_addr,
+	output reg        pi_we,
+	output reg        pi_u_n,
+	output reg        pi_l_n,
+	output reg [15:0] pi_wdata,
+	input      [15:0] pi_rdata,
 
 	output reg [31:0] nmi_addr,
 
@@ -71,6 +84,7 @@ reg   [2:0] cpu_ipl;
 reg         chipready;
 reg         ramready;
 reg         akready;
+reg         piready;
 
 wire cpu_req = (cpustate != 2'b01);
 
@@ -91,7 +105,7 @@ cpu
 (
 	.clk           (clk),
 	.nReset        (reset_n),
-	.clkena_in     (~cpu_req | chipready | ramready | akready),
+	.clkena_in     (~cpu_req | chipready | ramready | akready | piready),
 	.data_in       (cpu_din),
 	.IPL           (cpu_ipl),
 	.IPL_autovector(1'b1),
@@ -133,14 +147,17 @@ end
 wire cchip = turbochip_d & (cpustate == 2'b00 | dcache_d);
 wire ckick = turbokick_d & (cpustate == 2'b00 | dcache_d);
 
-reg  z2ram_ena;
+reg  z2ram_ena, piram_ena;
+reg  [1:0] pi_base;                                                             // A23:A22 of the Pi board
 wire sel_z2ram      = (cpu_addr[31:20] == 12'h002) && z2ram_ena;               // $200000-$2FFFFF
+wire sel_piram      = !cpu_addr[31:24] && cpu_addr[23:22] == pi_base && piram_ena; // usually $400000-$7FFFFF
 wire sel_kickram    = !cpu_addr[31:24] && (&cpu_addr[23:19] || cpu_addr[23:19] == 5'b11100) && ckick && wr;
 wire sel_kicklower  = !cpu_addr[31:24] && (cpu_addr[23:18] == 6'b111110);
 wire sel_chipram    = !cpu_addr[31:21] && cchip;                               // $000000-$1FFFFF
 wire sel_nmi_vector = (cpu_addr[31:2] == nmi_addr[31:2]) && (cpustate == 2'b10);
 wire ramsel         = cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_chipram | sel_kickram);
 wire aksel          = cpu_req & cd32_en & (cpu_addr[31:8] == 24'h00B800);
+wire pisel          = cpu_req & ~sel_nmi_vector & sel_piram & ~ramsel;
 
 // ------------------------------------------------------------------ Akiko
 reg [15:0] akdat;
@@ -185,43 +202,82 @@ always @(posedge clk) begin
 	end
 end
 
-// ------------------------------------------------------------------ autoconfig (1 MB Zorro II)
-reg        autocfg_card;
+// ------------------------------------------------------------------ Pi memory path
+reg        pi_busy = 0;
+reg [15:0] pidat;
+
+always @(posedge clk) begin
+	piready <= 0;
+	if (~reset_n) pi_busy <= 0;
+	else if (~pi_busy) begin
+		if (pisel & ~piready) begin
+			pi_addr   <= cpu_addr[21:1];
+			pi_we     <= ~wr;
+			pi_u_n    <= uds_in;
+			pi_l_n    <= lds_in;
+			pi_wdata  <= cpu_dout;
+			pi_req_t  <= ~pi_req_t;
+			pi_busy   <= 1;
+		end
+	end
+	else if (pi_ack_t == pi_req_t) begin
+		pi_busy <= 0;
+		piready <= 1;
+		pidat   <= pi_rdata;
+	end
+end
+
+// ------------------------------------------------------------------ autoconfig
+// Card 0: 1 MB Zorro II fast RAM (SRAM), when enabled in the menu.
+// Card 1: 4 MB Zorro II Pi memory, while the Pi program runs.
+// Each appears at $E80000 in turn, as boards on a real expansion chain.
+reg  [1:0] autocfg_card;             // 0, 1, or 2 = done
 reg  [3:0] autocfg_data;
 reg [15:0] chipdout_i;
+wire       card_pi = (autocfg_card == 2'd1);
 
 always @(*) begin
 	autocfg_data = 4'b1111;
 	case (chip_addr[6:1])
-		6'h00: autocfg_data = 4'b1110;   // Zorro II, add to free memory, no ROM
-		6'h01: autocfg_data = 4'b0101;   // 1 MB
-		6'h08: autocfg_data = 4'b1110;   // manufacturer 0x139C (inverted from here on)
+		6'h00: autocfg_data = 4'b1110;                       // Zorro II, add to free memory, no ROM
+		6'h01: autocfg_data = card_pi ? 4'b0111 : 4'b0101;   // 4 MB : 1 MB
+		6'h03: autocfg_data = card_pi ? 4'b1110 : 4'b1111;   // product 1 : 0 (inverted from here on)
+		6'h08: autocfg_data = 4'b1110;                       // manufacturer 0x139C
 		6'h09: autocfg_data = 4'b1100;
 		6'h0A: autocfg_data = 4'b0110;
 		6'h0B: autocfg_data = 4'b0011;
-		6'h13: autocfg_data = 4'b1110;   // serial 1
+		6'h13: autocfg_data = 4'b1110;                       // serial 1
 		default: ;
 	endcase
 end
 
-wire sel_autoconfig = fastram_en && chip_addr[23:16] == 8'hE8 && autocfg_card;   // $E80000
+wire card_on        = (autocfg_card == 2'd0) ? fastram_en : card_pi ? pi_present : 1'b0;
+wire sel_autoconfig = card_on && chip_addr[23:16] == 8'hE8;   // $E80000
 
-assign cpu_din = ramsel ? ramdat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
+assign cpu_din = ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
 
 reg old_uds;
 always @(posedge clk) begin
 	old_uds <= chip_uds;
 	if (~reset_n | ~reset_out_n) begin
-		autocfg_card <= 1;
+		autocfg_card <= 2'd0;
 		z2ram_ena    <= 0;
+		piram_ena    <= 0;
+	end
+	else if (autocfg_card != 2'd2 && !card_on) begin
+		autocfg_card <= autocfg_card + 1'd1;   // a board that isn't there: the next one answers
 	end
 	else if (sel_autoconfig && ~chip_rw && ~chip_uds && old_uds) begin
-		if (chip_addr[6:1] == 6'h24) begin        // $E80048: base address written
-			z2ram_ena    <= 1;
-			autocfg_card <= 0;
+		if (chip_addr[6:1] == 6'h24) begin        // $E80048: base address (A23-A20) written
+			if (card_pi) begin
+				piram_ena <= 1;
+				pi_base   <= chip_din[15:14];
+			end
+			else z2ram_ena <= 1;
+			autocfg_card <= autocfg_card + 1'd1;
 		end
 		else if (chip_addr[6:1] == 6'h26) begin   // $E8004C: shut up
-			autocfg_card <= 0;
+			autocfg_card <= autocfg_card + 1'd1;
 		end
 	end
 end
@@ -246,7 +302,7 @@ reg chipreq;
 reg ph1n, ph2n;
 reg [2:0] ipl_i;
 always @(posedge clk) begin
-	chipreq <= cpu_req & ~ramsel & ~aksel;
+	chipreq <= cpu_req & ~ramsel & ~aksel & ~pisel;
 	cpu_ipl <= ipl_i;
 	ph1n    <= ph1;
 	ph2n    <= ph2;

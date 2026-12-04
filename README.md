@@ -1,18 +1,23 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.18.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.19.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.18; a release zip may be a version or two behind it).
+(the source here is 0.12.19; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.19:** Pi memory (AGA core). The Next's Raspberry Pi Zero becomes a 4 MB
+Zorro II memory board, so the A1200 has 2 MB chip + 5 MB fast RAM: enough for WHDLoad's
+"ShadowMem" and AmigaVision. It works with NextPi as it is: the core types a small
+program into NextPi's console and starts it. See [Pi memory](#pi-memory).
 
 **New in 0.12.18:** 480p is sent as a 4:3 picture (CEA VIC 2), so screens that follow
 the HDMI hints no longer stretch NTSC screens to 16:9 (otherwise set 4:3 on the screen).
@@ -368,7 +373,7 @@ are on until the menu software starts, then follow the **Status boxes** video op
 ## Limits and coming soon
 
 - **CPU:** the AGA core's 68020 isn't cycle exact; use the A500 core for timing-sensitive demos and games.
-- **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core).
+- **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core). With the Pi, the AGA core adds 4 MB of (slower) fast RAM.
 - **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Productivity) show no proper picture.
 - **CD images:** CHD isn't supported directly; convert to `.cue`/`.bin`.
 - **Archives:** `.lha` files must be unpacked onto a hard disk image on a PC.
@@ -396,6 +401,7 @@ HDMI_DEFS=-DHDMI_FIT sim/hdmi_test.sh
 HDMI_MM_AFTER=1200000 HDMI_DEFS=+define+SRC_NTSC sim/hdmi_test.sh   # NTSC source -> 480p
 HDMI_DEFS=+define+SRC_SWITCH sim/hdmi_test.sh                      # PAL/NTSC/odd changes
 sim/cd32_test.sh game.cue        # CD32: Akiko commands and sector DMA from a CD image
+python3 pi/test_linux.py         # the NextPi build of the Pi program, in an ARM emulator
 ```
 
 `sim/build.sh` builds the firmware and a small 68000 test ROM, makes a FAT32
@@ -403,10 +409,37 @@ SD image with a test `.adf` and `.hdf`, then simulates the core booting. It
 checks chip, slow and fast RAM, a floppy track through disk DMA, a hard disk
 sector through Gayle IDE, every 4-word AGA chip read, Paula audio, the PS/2
 mouse, joystick buttons mapped to keys, and decodes the HDMI stream like a TV
-(TMDS/TERC4, packet ECC, audio clock regeneration, every pixel).
+(TMDS/TERC4, packet ECC, audio clock regeneration, every pixel). On the AGA core it also
+runs the Pi memory: the firmware types the Pi program into a model of NextPi's console,
+the testbench checks it against `pi/build/anpiram` and runs `pi/piram.c` against a model
+of the Pi's GPIO pins, and the test ROM autoconfigures and tests the 4 MB board.
 
 To rebuild the firmware (`fw/`), you need clang and ld.lld: `make -C fw`, then
 copy `fw/build/fw.hex` to `fw/fw.hex`.
+
+## Pi memory
+
+On the AGA core, a Next with the Raspberry Pi Zero accelerator fitted gets 4 MB more
+fast RAM, kept in the Pi's own memory:
+
+- **Nothing to set up.** With NextPi on the Pi's card (as the Next ships), the core
+  starts a small program on the Pi each time it boots: it types it into NextPi's serial
+  console (base64), the same way `.pisend` does. This takes about a second. The Amiga
+  then sees a second Zorro II board, 4 MB at $400000, after the 1 MB one.
+- **Slower than the other RAM.** Each access goes over the Pi's GPIO pins and waits for
+  the Pi, roughly ten times slower than the 1 MB board. AmigaOS uses the 1 MB board
+  first, so the Pi memory mostly holds what needs space rather than speed (WHDLoad's
+  copy of the game's memory, for example).
+- **After the Amiga:** the program keeps running on the Pi until the Next is switched
+  off, and it takes over NextPi's audio pins. Switch the Next off and on again before
+  using NextPi features (TZX loading, SID music) in the Spectrum core.
+- **No Pi, or no NextPi console:** the core carries on without it (2 MB chip + 1 MB fast).
+- The serial console must be at NextPi's normal 115,200 baud (not changed with `.pisend -U`).
+- **A Pi card of its own** works too: copy `pi/sdcard/` onto a FAT32 card for the Pi
+  (a bare-metal build that starts at power-on, no NextPi).
+
+The protocol is in `next/pi_bridge.v`; the Pi program is `pi/piram.c` (`pi/build.sh`
+builds both forms and `fw/pi_prog.h`).
 
 ## How it is put together
 
@@ -427,6 +460,7 @@ next/          Next-specific parts written for this port:
   hdmi_576p.v       720x576p50 / 720x480p60 HDMI from its own PLL, line buffer, Next-style serialiser
   hdmi/hdmi_tx.sv   HDMI transmitter with audio (packets from hdl-util/hdmi)
   host_ide.v        Gayle IDE registers on the control CPU's host port
+  pi_bridge.v       the Pi Zero as a 4 MB Zorro II memory board, over its GPIO pins
   next_io.v         membrane keyboard, joysticks and Mega Drive pads, PS/2, sigma-delta audio
   osd.v             MiSTer's OSD
 fw/            control CPU firmware: SD card + FatFs, Kickstart loading, ADF

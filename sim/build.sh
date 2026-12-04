@@ -69,12 +69,12 @@ NEXT="$ROOT/next/amiganext_core.v $ROOT/next/sram_ctrl.v $ROOT/next/linedoubler.
       $ROOT/next/hdmi/packet_assembler.sv $ROOT/next/hdmi/packet_picker.sv $ROOT/next/hdmi/audio_clock_regeneration_packet.sv \
       $ROOT/next/hdmi/audio_sample_packet.sv $ROOT/next/hdmi/audio_info_frame.sv \
       $ROOT/next/hdmi/auxiliary_video_information_info_frame.sv $ROOT/next/hdmi/source_product_description_info_frame.sv \
-      $ROOT/next/hdmi/tmds_channel.sv $ROOT/next/hdmi/hdmi_tx.sv"
+      $ROOT/next/hdmi/tmds_channel.sv $ROOT/next/hdmi/hdmi_tx.sv $ROOT/next/pi_bridge.v"
 $VERILATOR --cc --exe --build -j 8 -O3 --top-module tb -Mdir $OBJ \
   -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH -Wno-MULTIDRIVEN -Wno-UNOPTFLAT -Wno-TIMESCALEMOD \
   -Wno-INITIALDLY -Wno-CASEINCOMPLETE -Wno-SYMRSVDWORD -Wno-PINMISSING -Wno-IMPLICIT \
   --no-timing --no-assert $SIMDEFS --x-assign unique --x-initial unique \
   -I$ROOT/rtl/minimig -I$ROOT/rtl/fx68k \
   tb.sv $NEXT $CPU $ROOT/next/dpram.v \
-  $(ls $ROOT/rtl/minimig/*.v) main.cpp -CFLAGS -O2 -MAKEFLAGS CFG_CXXFLAGS_PCH_I=-include > build/verilator.log 2>&1 || { tail -30 build/verilator.log; exit 1; }
+  $(ls $ROOT/rtl/minimig/*.v) main.cpp $(realpath $ROOT/pi/piram.c) -CFLAGS "-O2 -DHOSTTEST" -LDFLAGS -pthread -MAKEFLAGS CFG_CXXFLAGS_PCH_I=-include > build/verilator.log 2>&1 || { tail -30 build/verilator.log; exit 1; }
 cd build && ./${OBJ#build/}/Vtb sd.img ${1:-7000} $RUNARG

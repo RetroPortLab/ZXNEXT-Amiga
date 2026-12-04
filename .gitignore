@@ -8,3 +8,5 @@ vivado/.Xil/
 tools/lint/stat.txt
 vivado/build_aga/
 fw/build_sim/
+pi/build/
+pi/sdcard/

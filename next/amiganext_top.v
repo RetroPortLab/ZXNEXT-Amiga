@@ -72,6 +72,9 @@ module amiganext_top
 	output        audioext_r_o,
 	output        audioint_o,
 
+	// Raspberry Pi accelerator header (GPIO n = accel_io[n])
+	inout  [27:0] accel_io,
+
 	// unused board signals held in a safe state
 	output        esp_tx_o,
 	output        esp_cts_n_o,
@@ -131,6 +134,12 @@ assign ps2_data_io = ps2_dat_low[0] ? 1'b0 : 1'bz;
 assign ps2_pin6_io = ps2_clk_low[1] ? 1'b0 : 1'bz;
 assign ps2_pin2_io = ps2_dat_low[1] ? 1'b0 : 1'bz;
 
+wire [27:0] pi_out, pi_oe;
+genvar gi;
+generate for (gi = 0; gi < 28; gi = gi + 1) begin : accel
+	assign accel_io[gi] = pi_oe[gi] ? pi_out[gi] : 1'bz;
+end endgenerate
+
 amiganext_core core
 (
 	.clk_sys     (clk_sys),
@@ -178,7 +187,10 @@ amiganext_core core
 	.pcm_r       (pcm_r),
 	.pcm_ce      (pcm_ce),
 	.misc        (misc),
-	.video_cfg   (video_cfg)
+	.video_cfg   (video_cfg),
+	.pi_in       (accel_io),
+	.pi_out      (pi_out),
+	.pi_oe       (pi_oe)
 );
 
 // ------------------------------------------------------------------ VGA (Issue 5)

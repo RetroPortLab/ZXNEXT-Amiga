@@ -2,7 +2,8 @@
 // Checks the 68000, the CIA overlay switch, chip/slow RAM through the
 // SRAM controller and a DF0 track read via disk DMA + firmware MFM, then shows the result as the background colour:
 //   green = all passed, red = chip RAM, blue = slow/fast RAM, orange = floppy,
-//   purple = hard disk.  Results for the testbench: $100 = $600D (RAM ok),
+//   purple = hard disk.  $114: Pi memory board ($5A5A ok, $BAD5 failed, 0 none).
+//   Results for the testbench: $100 = $600D (RAM ok),
 //   $104 = $0F0F (floppy ok), $106 = $1DE0 (hard disk ok).
 // (Written for LLVM's M68k assembler, which accepts a limited syntax.)
 
@@ -58,6 +59,68 @@ check:	move.l	(%a0)+, %d2
 	cmp.w	%d1, %d0                // er_Type: Zorro II memory board?
 	bne	slowram
 	move.b	#0x20, 0x48(%a3)        // configure at $200000
+
+	// a second board: the Pi memory (4 MB Zorro II), when the Pi program
+	// answers.  $114 = $5A5A passed, $BAD5 failed, 0 no board.
+	lea	0x114, %a1
+	move.w	#0, (%a1)
+	move.w	(%a3), %d0
+	and.w	#0xF000, %d0
+	move.w	#0xE000, %d1
+	cmp.w	%d1, %d0
+	bne	nopi
+	move.w	2(%a3), %d0
+	and.w	#0x7000, %d0
+	move.w	#0x7000, %d1
+	cmp.w	%d1, %d0                // size 4 MB
+	bne	nopi
+	move.b	#0x40, 0x48(%a3)        // configure at $400000
+	lea	0x400000, %a0
+	move.w	#0x1234, (%a0)
+	move.l	#2, %d2                 // address lines: a word at each power of two
+	move.w	#0x100, %d6
+piw:	move.l	%d2, %d0
+	add.l	#0x400000, %d0
+	move.l	%d0, %a3
+	add.w	#1, %d6
+	move.w	%d6, (%a3)
+	add.l	%d2, %d2
+	move.l	#0x400000, %d1
+	cmp.l	%d1, %d2
+	bne	piw
+	move.l	#2, %d2
+	move.w	#0x100, %d6
+pir:	move.l	%d2, %d0
+	add.l	#0x400000, %d0
+	move.l	%d0, %a3
+	add.w	#1, %d6
+	move.w	(%a3), %d1
+	cmp.w	%d1, %d6
+	bne	pifail
+	add.l	%d2, %d2
+	move.l	#0x400000, %d1
+	cmp.l	%d1, %d2
+	bne	pir
+	move.w	(%a0), %d0
+	move.w	#0x1234, %d1
+	cmp.w	%d1, %d0
+	bne	pifail
+	lea	0x7FFFFC, %a3           // long word at the top, then bytes
+	move.l	#0x13579BDF, %d5
+	move.l	%d5, (%a3)
+	move.b	#0x66, 1(%a3)
+	move.b	#0x77, 2(%a3)
+	move.l	(%a3), %d0
+	move.l	#0x136677DF, %d1
+	cmp.l	%d1, %d0
+	bne	pifail
+	move.w	#0x5A5A, (%a1)
+	bra	nopi
+pifail:	move.w	#0xBAD5, (%a1)
+	move.w	%d0, 2(%a1)            // $116, $118, $11A: what was read, expected, offset
+	move.w	%d1, 4(%a1)
+	move.w	%d2, 6(%a1)
+nopi:
 	lea	0x200000, %a3
 	lea	0x2FFFFC, %a4
 	bra	xram

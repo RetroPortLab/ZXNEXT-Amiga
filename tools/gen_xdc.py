@@ -12,6 +12,7 @@ bus("rgb_g_o", "K3 K5 K6 J5".split())
 bus("rgb_b_o", "J3 J4 H4 G3".split())
 bus("hdmi_p_o", "E6 H14 H6 C11".split())
 bus("keyb_col_i", "R8 R7 T6 V7 U6 T18 R17".split())
+bus("accel_io", "H15 G16 R18 P17 P18 F14 F16 G18 H17 H16 N15 J17 F15 E16 N17 M17 G17 M18 L18 E15 E18 B7 T15 R15 R16 J18 F18 T14".split())
 bus("keyb_row_o", "J14 M16 M13 N16 K16 K15 K13 J15".split())
 pins.update({
  "clock_50_i":"T5", "ram_oe_n_o":"F4", "ram_we_n_o":"M4", "ram_cs_n_o":"F1",
@@ -59,5 +60,12 @@ for p in sorted(pins):
         out.append(f"set_property DRIVE 16 [get_ports {port}]")
     if p.startswith("keyb_row"):
         out.append(f"set_property DRIVE 4 [get_ports {port}]")
+    if p.startswith("accel_io"):
+        # Pi GPIO: gentle drive; READY (GPIO 25) and ACK (24) read low
+        # without a running Pi program
+        out.append(f"set_property DRIVE 4 [get_ports {port}]")
+        # GPIO 14 (the Pi's serial output) idles high only with a Pi there
+        if p in ("accel_io[14]", "accel_io[24]", "accel_io[25]"):
+            out.append(f"set_property PULLDOWN true [get_ports {port}]")
 open("vivado/amiganext_ks3.xdc", "w").write("\n".join(out) + "\n")
 print(len(pins), "pins")

@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <vector>
 #include <string>
+#include <atomic>
+#include <thread>
 #include "Vtb.h"
 #include "verilated.h"
 
@@ -165,6 +167,77 @@ struct Video {
 #include "hdmi_decode.h"
 static Hdmi hdmi;
 
+// ------------------------------------------------------------ Raspberry Pi model
+// pi/piram.c (built with -DHOSTTEST) runs in its own thread against this
+// model of the BCM2835 GPIO block; the pins are resolved every clk_sys.
+extern "C" int piram_main(void);
+extern "C" { uint16_t pi_ram[2u * 1024 * 1024]; }
+static std::atomic<uint32_t> pi_lev{0}, pi_latch{0};
+static std::atomic<uint32_t> pi_fsel[3] = {0, 0x24000u, 0};   // GPIO 14/15: NextPi's serial console (ALT0)
+extern "C" uint32_t pi_gpio_lev(void)        { return pi_lev.load(); }
+extern "C" void pi_gpio_set(uint32_t m)      { pi_latch.fetch_or(m); }
+extern "C" void pi_gpio_clr(uint32_t m)      { pi_latch.fetch_and(~m); }
+extern "C" void pi_gpio_fsel(int r, uint32_t v) { pi_fsel[r].store(v); }
+extern "C" uint32_t pi_gpio_fsel_get(int r)  { return pi_fsel[r].load(); }
+static bool pi_on = true, pi_started = false, pi_upload_ok = false;
+static std::string pi_console;          // what the firmware typed into "NextPi"
+static int pi_rx_cnt = -1, pi_rx_bit = 0; static uint32_t pi_rx_sr = 0; static bool pi_rx_d = true;
+static std::string b64dec(const std::string &in)
+{
+	std::string out; int val = 0, bits = -8;
+	for (char c : in) {
+		const char *t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+		const char *q = c ? strchr(t, c) : 0;
+		if (!q) continue;
+		val = (val << 6) + (int)(q - t); bits += 6;
+		if (bits >= 0) { out.push_back((char)((val >> bits) & 0xFF)); bits -= 8; }
+	}
+	return out;
+}
+// NextPi's console: 115200 baud on GPIO 15; when the run command arrives,
+// check the program that was typed against pi/build/anpiram and start it
+static void pi_serial(bool rx)
+{
+	if (pi_rx_cnt < 0) { if (pi_rx_d && !rx) { pi_rx_cnt = 246 + 123; pi_rx_bit = 0; pi_rx_sr = 0; } }
+	else if (--pi_rx_cnt == 0) {
+		if (pi_rx_bit < 8) { pi_rx_sr |= (uint32_t)rx << pi_rx_bit; pi_rx_bit++; pi_rx_cnt = 246; }
+		else {
+			pi_rx_cnt = -1;
+			pi_console.push_back((char)pi_rx_sr);
+			if (!pi_started && pi_console.size() > 13 && pi_console.compare(pi_console.size() - 13, 13, "/tmp/anpiram\r") == 0) {
+				size_t a = pi_console.find("<<'ANPI'\r"), b = pi_console.find("\rANPI\r");
+				std::string prog = (a != std::string::npos && b != std::string::npos) ? b64dec(pi_console.substr(a + 9, b - a - 9)) : "";
+				FILE *f = fopen("../../pi/build/anpiram", "rb"); std::string ref;
+				if (f) { int c; while ((c = fgetc(f)) != EOF) ref.push_back((char)c); fclose(f); }
+				pi_upload_ok = !prog.empty() && prog == ref;
+				printf("[tb] Pi console: %zu bytes typed, program %zu bytes, %s\n", pi_console.size(), prog.size(),
+				       pi_upload_ok ? "matches pi/build/anpiram" : "DIFFERS from pi/build/anpiram");
+				pi_started = true;
+				if (pi_on) std::thread([] { piram_main(); }).detach();
+			}
+		}
+	}
+	pi_rx_d = rx;
+}
+static uint64_t pi_clash = 0;
+static uint32_t pi_outputs()
+{
+	uint32_t m = 0;
+	for (int p = 0; p < 28; p++) if (((pi_fsel[p / 10].load() >> (3 * (p % 10))) & 7) == 1) m |= 1u << p;
+	return m;
+}
+static void pi_tick()
+{
+	uint32_t pm = pi_outputs(), fm = top->pi_oe;
+	if (pm & fm) pi_clash++;
+	uint32_t l = (top->pi_out & fm) | (pi_latch.load() & pm);
+	l |= ~(pm | fm) & 0x1FFu;                 // BCM2835 default pulls: GPIO 0-8 up, the rest down
+	if (pi_on) l |= 1u << 14;                 // NextPi's serial output, idle
+	pi_serial(!(fm & (1u << 15)) || (top->pi_out >> 15) & 1);
+	top->pi_in = l;
+	pi_lev.store(l);
+}
+
 static uint16_t peek(uint32_t byte_addr) { top->peek_addr = byte_addr >> 1; top->eval(); return top->peek_data; }
 
 int main(int argc, char **argv)
@@ -178,6 +251,7 @@ int main(int argc, char **argv)
 	double max_ms = argc > 2 ? atof(argv[2]) : 3000;
 
 	top = new Vtb;
+	pi_on = !getenv("PI") || strcmp(getenv("PI"), "0");
 	top->reset = 1; top->clk_sys = 0; top->clk_114 = 0; top->sd_miso = 1;
 	top->eval();
 
@@ -198,7 +272,7 @@ int main(int argc, char **argv)
 		sys_cycles++;
 		if (sys_cycles == 64) top->reset = 0;
 		if (top->sd_cs_n && top->sd_cs1_n) top->sd_miso = 1;
-		sd.tick(); sd1.tick(); uart.tick(); video.tick();
+		sd.tick(); sd1.tick(); uart.tick(); video.tick(); pi_tick();
 		hdmi.tick(top->tmds0, top->tmds1, top->tmds2, top->osd_rgb, top->osd_de, top->osd_vs);
 		if (top->pcm_ce) {                          // 48 kHz test tone: sawtooth on the left channel
 			pcm_count++;
@@ -269,7 +343,13 @@ int main(int argc, char **argv)
 	               hdmi.acr_cts >= 28370 && hdmi.acr_cts <= 28380 && saw_ok && nsamp > 1000 && hdmi.video_mismatch == 0;
 	if (hdmi.video_mismatch) printf("[tb] hdmi: video mismatches between pixel %llu and %llu\n", (unsigned long long)hdmi.first_mm, (unsigned long long)hdmi.last_mm);
 	printf("[tb] HDMI audio %s\n", hdmi_ok ? "PASS" : "FAIL");
+	uint16_t rpi = peek(0x114);
+	bool pi_ok = !aga || (pi_on ? rpi == 0x5A5A && pi_upload_ok : rpi == 0) ;
+	printf("[tb] Pi memory board: %s (%s), pin clashes %llu\n", rpi == 0x5A5A ? "PASS" : rpi == 0xBAD5 ? "FAIL" : "not found",
+	       pi_on ? "Pi program running" : "no Pi", (unsigned long long)pi_clash);
+	pi_ok = pi_ok && pi_clash == 0;
+	if (rpi == 0xBAD5) printf("[tb] Pi memory: read %04X expected %04X offset %04X\n", peek(0x116), peek(0x118), peek(0x11A));
 	top->final();
 	delete top;
-	return (r0 == 0x600D && r1 == 0x0F0F && r2 == 0x1DE0 && hdmi_ok && mem_ok) ? 0 : 1;
+	return (r0 == 0x600D && r1 == 0x0F0F && r2 == 0x1DE0 && hdmi_ok && mem_ok && pi_ok) ? 0 : 1;
 }
