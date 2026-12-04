@@ -74,13 +74,13 @@ check:	move.l	(%a0)+, %d2
 	move.w	#0x7000, %d1
 	cmp.w	%d1, %d0                // size 4 MB
 	bne	nopi
-	move.b	#0x40, 0x48(%a3)        // configure at $400000
-	lea	0x400000, %a0
+	move.b	#0x60, 0x48(%a3)        // configure at $600000, where Kickstart puts it after a 1 MB board
+	lea	0x600000, %a0
 	move.w	#0x1234, (%a0)
 	move.l	#2, %d2                 // address lines: a word at each power of two
 	move.w	#0x100, %d6
 piw:	move.l	%d2, %d0
-	add.l	#0x400000, %d0
+	add.l	#0x600000, %d0
 	move.l	%d0, %a3
 	add.w	#1, %d6
 	move.w	%d6, (%a3)
@@ -91,7 +91,7 @@ piw:	move.l	%d2, %d0
 	move.l	#2, %d2
 	move.w	#0x100, %d6
 pir:	move.l	%d2, %d0
-	add.l	#0x400000, %d0
+	add.l	#0x600000, %d0
 	move.l	%d0, %a3
 	add.w	#1, %d6
 	move.w	(%a3), %d1
@@ -105,7 +105,7 @@ pir:	move.l	%d2, %d0
 	move.w	#0x1234, %d1
 	cmp.w	%d1, %d0
 	bne	pifail
-	lea	0x7FFFFC, %a3           // long word at the top, then bytes
+	lea	0x9FFFFC, %a3           // long word at the top, then bytes
 	move.l	#0x13579BDF, %d5
 	move.l	%d5, (%a3)
 	move.b	#0x66, 1(%a3)

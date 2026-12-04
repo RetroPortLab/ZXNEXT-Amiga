@@ -148,9 +148,11 @@ wire cchip = turbochip_d & (cpustate == 2'b00 | dcache_d);
 wire ckick = turbokick_d & (cpustate == 2'b00 | dcache_d);
 
 reg  z2ram_ena, piram_ena;
-reg  [1:0] pi_base;                                                             // A23:A22 of the Pi board
+reg  [3:0] pi_base;                                                             // A23:A20 of the Pi board: Kickstart puts a
+                                                                                // 4 MB board at $200000 or $600000, not on a 4 MB boundary
+wire [3:0] pi_off         = cpu_addr[23:20] - pi_base;                         // megabyte within the board
 wire sel_z2ram      = (cpu_addr[31:20] == 12'h002) && z2ram_ena;               // $200000-$2FFFFF
-wire sel_piram      = !cpu_addr[31:24] && cpu_addr[23:22] == pi_base && piram_ena; // usually $400000-$7FFFFF
+wire sel_piram      = !cpu_addr[31:24] && pi_off[3:2] == 2'b00 && piram_ena;  // the 4 MB from its base
 wire sel_kickram    = !cpu_addr[31:24] && (&cpu_addr[23:19] || cpu_addr[23:19] == 5'b11100) && ckick && wr;
 wire sel_kicklower  = !cpu_addr[31:24] && (cpu_addr[23:18] == 6'b111110);
 wire sel_chipram    = !cpu_addr[31:21] && cchip;                               // $000000-$1FFFFF
@@ -211,7 +213,7 @@ always @(posedge clk) begin
 	if (~reset_n) pi_busy <= 0;
 	else if (~pi_busy) begin
 		if (pisel & ~piready) begin
-			pi_addr   <= cpu_addr[21:1];
+			pi_addr   <= {pi_off[1:0], cpu_addr[19:1]};
 			pi_we     <= ~wr;
 			pi_u_n    <= uds_in;
 			pi_l_n    <= lds_in;
@@ -271,7 +273,7 @@ always @(posedge clk) begin
 		if (chip_addr[6:1] == 6'h24) begin        // $E80048: base address (A23-A20) written
 			if (card_pi) begin
 				piram_ena <= 1;
-				pi_base   <= chip_din[15:14];
+				pi_base   <= chip_din[15:12];
 			end
 			else z2ram_ena <= 1;
 			autocfg_card <= autocfg_card + 1'd1;

@@ -1,18 +1,23 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.24.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.25.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.24; a release zip may be a version or two behind it).
+(the source here is 0.12.25; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.25:** the Pi memory board answers at the address Kickstart really gives it
+($600000-$9FFFFF after the 1 MB board, or $200000-$5FFFFF alone). Before, half of its
+4 MB did not respond, which broke programs once they used more than 2 MB of it
+(WHDLoad "Error during resload_Relocate").
 
 **New in 0.12.24:** hard disk images larger than 4 GB read and write correctly past the
 4 GB point. Before, anything stored beyond 4 GB came back as data from the start of the
@@ -443,7 +448,7 @@ fast RAM, kept in the Pi's own memory:
   the core starts a small program on the Pi each time it boots: it logs in on the Pi's
   serial console (AlpineNext's default root / nextpi) and types the program in (base64),
   into `/ram` or `/tmp`. A changed root password stops this. This takes about a second. The Amiga
-  then sees a second Zorro II board, 4 MB at $400000, after the 1 MB one.
+  then sees a second Zorro II board, 4 MB at $600000, after the 1 MB one.
 - **Slower than the other RAM.** Each access goes over the Pi's GPIO pins and waits for
   the Pi, roughly ten times slower than the 1 MB board. AmigaOS uses the 1 MB board
   first, so the Pi memory mostly holds what needs space rather than speed (WHDLoad's
