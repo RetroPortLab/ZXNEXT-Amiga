@@ -145,7 +145,9 @@ always @(posedge clk) begin
 end
 
 wire cchip = turbochip_d & (cpustate == 2'b00 | dcache_d);
-wire ckick = turbokick_d & (cpustate == 2'b00 | dcache_d);
+// Kickstart is read-only and never touched by DMA, so data reads from it
+// take the SRAM path as well as instruction fetches
+wire ckick = turbokick_d;
 
 reg  z2ram_ena, piram_ena;
 reg  [3:0] pi_base;                                                             // A23:A20 of the Pi board: Kickstart puts a

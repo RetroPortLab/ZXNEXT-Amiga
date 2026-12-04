@@ -334,6 +334,7 @@ wire        hs_n, vs_n, hblank, vblank;
 wire  [7:0] red, green, blue;
 wire [14:0] ldata, rdata;
 wire        fdd_led;
+wire        pwr_led;   // power LED on: Paula's LED filter in (audio_filter)
 wire  [5:0] joy_l, joy_r;
 wire  [4:0] ext_l, ext_r;
 wire        joy_p7;
@@ -401,7 +402,7 @@ minimig minimig
 	.kms_level    (kbd_mouse_level),
 	.kbd_mouse_type(kbd_mouse_type),
 	.kbd_mouse_data(kbd_mouse_data),
-	.pwr_led      (),
+	.pwr_led      (pwr_led),
 	.fdd_led      (fdd_led),
 	.hdd_led      (),
 	.rtc          (65'd0),
@@ -606,7 +607,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 );
 
 // ------------------------------------------------------------------ video
-wire       ld_hs_n, ld_vs_n, ld_de;
+wire       ld_hs_n, ld_vs_n, ld_de, ld_bypass;
 wire [7:0] ld_r, ld_g, ld_b;
 
 linedoubler ld
@@ -624,7 +625,8 @@ linedoubler ld
 	.de_out  (ld_de),
 	.r_out   (ld_r),
 	.g_out   (ld_g),
-	.b_out   (ld_b)
+	.b_out   (ld_b),
+	.bypass  (ld_bypass)
 );
 
 
@@ -644,7 +646,7 @@ function [7:0] sl_dim(input [7:0] c, input [1:0] m);
 		default: sl_dim = c;
 	endcase
 endfunction
-wire [1:0] sl_mode = sl_odd ? video_cfg[1:0] : 2'd0;
+wire [1:0] sl_mode = (sl_odd & ~ld_bypass) ? video_cfg[1:0] : 2'd0;   // no scanlines on a mode that is not doubled
 wire [7:0] sl_r = sl_dim(ld_r, sl_mode), sl_g = sl_dim(ld_g, sl_mode), sl_b = sl_dim(ld_b, sl_mode);
 
 // 15 kHz RGB (misc[1]): the menu goes on the Amiga's own signal instead of
@@ -746,7 +748,20 @@ end
 
 // ------------------------------------------------------------------ audio
 // CD32: Paula and CD audio at half level each, so the sum cannot clip
-wire signed [15:0] paula_l = {ldata, 1'b0}, paula_r = {rdata, 1'b0};
+wire signed [15:0] paula_raw_l = {ldata, 1'b0}, paula_raw_r = {rdata, 1'b0};
+wire signed [15:0] paula_l, paula_r;
+// the A500's fixed 4.4 kHz filter, the LED filter and an antialiasing
+// filter ahead of the 48 kHz HDMI samples
+audio_filter afilt
+(
+	.clk   (clk_sys),
+	.aga   (AGA_BUILD),
+	.led   (pwr_led),
+	.in_l  (paula_raw_l),
+	.in_r  (paula_raw_r),
+	.out_l (paula_l),
+	.out_r (paula_r)
+);
 wire        [15:0] mix_l = cd32_en ? (paula_l >>> 1) + ($signed(cdda_l) >>> 1) : paula_l;
 wire        [15:0] mix_r = cd32_en ? (paula_r >>> 1) + ($signed(cdda_r) >>> 1) : paula_r;
 sigma_delta dac_l (.clk(clk_sys), .din(mix_l), .dout(audio_l));

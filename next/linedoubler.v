@@ -6,6 +6,10 @@
 // output line lasts exactly half an input line.  The output pixel clock is
 // clk_sys with a pixel on every clock.
 //
+// A screen mode that already has short lines (programmable-beam modes such as
+// DblPAL, DblNTSC, Multiscan, Euro72: 27-31 kHz) is not doubled: it goes
+// straight through, a pixel on every clock, and `bypass` is high.
+//
 // GPL-3.0
 
 module linedoubler
@@ -24,7 +28,8 @@ module linedoubler
 	output reg        de_out,
 	output reg  [7:0] r_out,
 	output reg  [7:0] g_out,
-	output reg  [7:0] b_out
+	output reg  [7:0] b_out,
+	output reg        bypass = 0   // input is already 20 kHz or more: passed straight through
 );
 
 localparam HS_WIDTH = 10'd68;     // ~2.4 us output hsync
@@ -38,6 +43,9 @@ reg  [9:0] wr_x = 0;
 reg  [9:0] line_len = 10'd908;
 reg        wr_sel = 0;
 reg        hs_d = 1;
+reg        short_d = 0;
+// a line under 700 samples (49 us) is from a 20 kHz or faster mode
+wire       short_line = (wr_x < 10'd700);
 
 reg  [9:0] rd_x = 0;
 reg [24:0] q0, q1;
@@ -51,6 +59,9 @@ always @(posedge clk) begin
 	if (hs_fall) begin
 		// new input line: remember its length, swap buffers, restart replay
 		line_len <= (wr_x < 10'd800 || wr_x > 10'd1000) ? 10'd908 : wr_x;
+		// change over only when two lines in a row agree
+		short_d  <= short_line;
+		if (short_line == short_d) bypass <= short_line;
 		wr_x     <= 0;
 		wr_sel   <= ~wr_sel;
 		sample   <= 0;
@@ -84,12 +95,20 @@ always @(posedge clk) begin
 	vs_d1  <= vs_in_n;
 	vs_d2  <= vs_d1;
 
-	// read the buffer that is not being written
-	{de_out, r_out, g_out, b_out} <= wr_sel ? {~q0[24], q0[23:0]} : {~q1[24], q1[23:0]};
-	if (~de_out_next) {r_out, g_out, b_out} <= 24'd0;
+	if (bypass) begin
+		de_out   <= ~(hblank | vblank);
+		{r_out, g_out, b_out} <= (hblank | vblank) ? 24'd0 : {r_in, g_in, b_in};
+		hs_out_n <= hs_in_n;
+		vs_out_n <= vs_in_n;
+	end
+	else begin
+		// read the buffer that is not being written
+		{de_out, r_out, g_out, b_out} <= wr_sel ? {~q0[24], q0[23:0]} : {~q1[24], q1[23:0]};
+		if (~de_out_next) {r_out, g_out, b_out} <= 24'd0;
 
-	hs_out_n <= ~(rd_x_d < HS_WIDTH);
-	vs_out_n <= vs_d2;
+		hs_out_n <= ~(rd_x_d < HS_WIDTH);
+		vs_out_n <= vs_d2;
+	end
 end
 
 wire de_out_next = wr_sel ? ~q0[24] : ~q1[24];

@@ -1,18 +1,30 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.25.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.26.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.25; a release zip may be a version or two behind it).
+(the source here is 0.12.26; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.26:**
+
+- **Sound:** Paula's output is filtered before it is sent: the A500's fixed 4.4 kHz filter
+  (A500 core only), the LED filter, which follows the power LED as on a real Amiga, and a
+  low-pass filter ahead of the 48 kHz HDMI samples. HDMI sound is cleaner.
+- **VGA:** screen modes with 27-31 kHz lines (DblPAL, DblNTSC, Multiscan, Euro72) go
+  straight to the VGA connector at their own timing instead of being line-doubled, so
+  they show at full width on a multisync monitor. HDMI still has no proper picture in
+  those modes.
+- **CPU (AGA core):** in 68020 mode all Kickstart reads take the fast memory path, and
+  **68020 turbo** also reads chip RAM data that way (before, it was the same as 68020).
 
 **New in 0.12.25:** the Pi memory board answers at the address Kickstart really gives it
 ($600000-$9FFFFF after the 1 MB board, or $200000-$5FFFFF alone). Before, half of its
@@ -396,7 +408,7 @@ are on until the menu software starts, then follow the **Status boxes** video op
 
 - **CPU:** the AGA core's 68020 isn't cycle exact; use the A500 core for timing-sensitive demos and games.
 - **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core). With the Pi, the AGA core adds 4 MB of (slower) fast RAM.
-- **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Productivity) show no proper picture.
+- **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Productivity) show no proper picture on HDMI; on VGA they are shown at their own timing (a multisync monitor is needed).
 - **CD images:** CHD isn't supported directly; convert to `.cue`/`.bin`.
 - **Archives:** `.lha` files must be unpacked onto a hard disk image on a PC.
 - **CD32 FMV:** needs the SD card to keep up with double-speed CD (300 KB/s); if FMV stutters, try a faster SD card or CPU: 68020 turbo.
@@ -479,7 +491,8 @@ next/          Next-specific parts written for this port:
   cpu_tg68k.v       TG68K 68020, fast RAM, turbo, Akiko registers (AGA core)
   cd32.v            Akiko + CD audio + Akiko DMA on the SRAM CPU port
   host_soc.v        PicoRV32 control CPU (replaces MiSTer's ARM), SD burst reads
-  linedoubler.v     15 kHz to 31 kHz, plus scanlines in amiganext_core.v
+  linedoubler.v     15 kHz to 31 kHz (27-31 kHz modes pass through), plus scanlines in amiganext_core.v
+  audio_filter.v    A500 and LED filters, low-pass ahead of the 48 kHz HDMI samples
   hdmi_576p.v       720x576p50 / 720x480p60 HDMI from its own PLL, line buffer, Next-style serialiser
   hdmi/hdmi_tx.sv   HDMI transmitter with audio (packets from hdl-util/hdmi)
   host_ide.v        Gayle IDE registers on the control CPU's host port

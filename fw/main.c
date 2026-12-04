@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.25"
+#define VERSION "AmigaNext 0.12.26"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -55,7 +55,7 @@ static const char *extram_names[] = { "none", "512K slow", "1M slow", "1M fast" 
 static const uint8_t extram_bits[] = { 0x00, 0x04, 0x08, 0x10 };
 static const char *chipram_names[] = { "512K", "1M", "1.5M", "2M" };
 static const char *cpu_names[] = { "68000", "68010", "68020", "68020 turbo" };
-static const uint8_t cpu_bits[] = { 0x00, 0x01, 0x03 | 0x08, 0x03 | 0x0C };   // [3] turbo kick, [2] turbo chip
+static const uint8_t cpu_bits[] = { 0x00, 0x01, 0x03, 0x03 | 0x10 };   // [4] turbo chip data (fetches and Kickstart are always turbo on 68020)
 static const char *chipset_name(void) { return cd32 ? "CD32" : chipset == 0x10 ? "AGA" : chipset ? "ECS" : "OCS"; }
 static uint8_t video15k = 0;     // VGA connector: 15 kHz RGB + csync (SCART) instead of 31 kHz
 // 0 = as the Next is set up (config.ini), 1 = 31 kHz, 2 = 15 kHz RGB.  Not

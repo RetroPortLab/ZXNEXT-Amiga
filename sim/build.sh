@@ -63,7 +63,7 @@ if [ -n "$AGA" ]; then
   RUNARG=aga
 fi
 OBJ=build/obj${AGA:+_aga}
-NEXT="$ROOT/next/amiganext_core.v $ROOT/next/sram_ctrl.v $ROOT/next/linedoubler.v \
+NEXT="$ROOT/next/amiganext_core.v $ROOT/next/sram_ctrl.v $ROOT/next/linedoubler.v $ROOT/next/audio_filter.v \
       $ROOT/next/next_io.v $ROOT/next/host_soc.v $ROOT/next/picorv32.v $ROOT/next/osd.v \
       $ROOT/next/stubs.v $ROOT/next/denise_colortable_ram_mf.v $ROOT/next/host_ide.v \
       $ROOT/next/hdmi/packet_assembler.sv $ROOT/next/hdmi/packet_picker.sv $ROOT/next/hdmi/audio_clock_regeneration_packet.sv \
