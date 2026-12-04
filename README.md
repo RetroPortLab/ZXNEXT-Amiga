@@ -1,18 +1,28 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.30.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.31.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.30; a release zip may be a version or two behind it).
+(the source here is 0.12.31; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.31:** sound.
+
+- **HDMI:** the 48 kHz samples come from a real resampling filter (224 taps): flat to
+  20 kHz and 74 dB down from 28 kHz, so nothing above the audio band folds back into it.
+  CD32 CD audio goes through it too.
+- **LED filter:** the Amiga's own 12 dB/octave Butterworth filter at 3.3 kHz.
+- **Audio jack:** a second-order sigma-delta output, with much less noise under quiet
+  passages. It is about 4 dB quieter than before, the headroom this kind of output needs.
+- **Stereo mix** (Controls and audio page): off, 25%, 50% or mono, for headphones.
 
 **New in 0.12.30:** a faster 68020 (AGA core). An access to fast RAM, to Kickstart, or to
 chip RAM in turbo now takes one 7 MHz cycle (141 ns) where it took two: the request
@@ -244,7 +254,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). `+ 4M Pi` is added while the [Pi memory](#pi-memory) board is running; select the line to see the Pi's state at the bottom |
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
-| Controls and audio | Joystick port swap, HDMI audio, buttons as keys |
+| Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), buttons as keys |
 | Reset Amiga / Exit menu | With changes waiting these read **Apply changes and reset** and **Exit without applying** |
 
 To eject a floppy, CD or hard disk, press Delete on its line, or press Enter on it and choose **Eject** at the top of the file list (handy from a joypad). File lists show the folder you are in and a scroll bar; type a letter to jump to it. For a CD32 game that asks for another disc, choose the next disc's `.cue` the same way; the game sees the disc being swapped. Settings save themselves.
@@ -537,7 +547,7 @@ next/          Next-specific parts written for this port:
   cd32.v            Akiko + CD audio + Akiko DMA on the SRAM CPU port
   host_soc.v        PicoRV32 control CPU (replaces MiSTer's ARM), SD burst reads
   linedoubler.v     15 kHz to 31 kHz (27-31 kHz modes pass through), plus scanlines in amiganext_core.v
-  audio_filter.v    A500 and LED filters, low-pass ahead of the 48 kHz HDMI samples
+  audio_filter.v    A500 and LED filters, stereo mix, 48 kHz resampling filter for HDMI, sigma-delta for the jack
   hdmi_576p.v       720x576p50 / 720x480p60 / own-timing HDMI from its own PLLs, line buffer, Next-style serialiser
   hdmi/hdmi_tx.sv   HDMI transmitter with audio (packets from hdl-util/hdmi)
   host_ide.v        Gayle IDE registers on the control CPU's host port

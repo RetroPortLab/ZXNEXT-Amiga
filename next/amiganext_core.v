@@ -63,7 +63,7 @@ module amiganext_core
 	output        audio_r,
 	output [15:0] pcm_l,
 	output [15:0] pcm_r,
-	output reg    pcm_ce,
+	output        pcm_ce,
 
 	output  [7:0] misc,
 	output [15:0] video_cfg,
@@ -336,6 +336,7 @@ wire  [7:0] red, green, blue;
 wire [14:0] ldata, rdata;
 wire        fdd_led;
 wire        pwr_led;   // power LED on: Paula's LED filter in (audio_filter)
+wire  [1:0] aud_mix;   // stereo mix, from the menu
 wire  [5:0] joy_l, joy_r;
 wire  [4:0] ext_l, ext_r;
 wire        joy_p7;
@@ -437,7 +438,7 @@ minimig minimig
 	.rdata        (rdata),
 	.ldata_okk    (),
 	.rdata_okk    (),
-	.aud_mix      (),
+	.aud_mix      (aud_mix),
 
 	// no Toccata
 	.toccata_ena  (1'b0),
@@ -749,37 +750,40 @@ always @(posedge clk_sys) begin
 end
 
 // ------------------------------------------------------------------ audio
-// CD32: Paula and CD audio at half level each, so the sum cannot clip
+// Paula (and the CD32's CD audio, at half level each so the sum cannot clip)
+// through the Amiga's own filters and the stereo mix, to 48 kHz samples for
+// HDMI and one-bit streams for the jack: see audio_filter.v
 wire signed [15:0] paula_raw_l = {ldata, 1'b0}, paula_raw_r = {rdata, 1'b0};
-wire signed [15:0] paula_l, paula_r;
-// the A500's fixed 4.4 kHz filter, the LED filter and an antialiasing
-// filter ahead of the 48 kHz HDMI samples
-audio_filter afilt
-(
-	.clk   (clk_sys),
-	.aga   (AGA_BUILD),
-	.led   (pwr_led),
-	.in_l  (paula_raw_l),
-	.in_r  (paula_raw_r),
-	.out_l (paula_l),
-	.out_r (paula_r)
-);
-wire        [15:0] mix_l = cd32_en ? (paula_l >>> 1) + ($signed(cdda_l) >>> 1) : paula_l;
-wire        [15:0] mix_r = cd32_en ? (paula_r >>> 1) + ($signed(cdda_r) >>> 1) : paula_r;
-sigma_delta dac_l (.clk(clk_sys), .din(mix_l), .dout(audio_l));
 
 // 48 kHz sample strobe for HDMI audio (exact on average: 48000 / 28375000)
 reg [24:0] pcm_acc = 0;
+reg        pcm_req = 0;
 always @(posedge clk_sys) begin
-	pcm_ce <= 0;
+	pcm_req <= 0;
 	if (pcm_acc >= 25'd28375000 - 25'd48000) begin
 		pcm_acc <= pcm_acc + 25'd48000 - 25'd28375000;
-		pcm_ce  <= 1;
+		pcm_req <= 1;
 	end
 	else pcm_acc <= pcm_acc + 25'd48000;
 end
-assign pcm_l = mix_l;
-assign pcm_r = mix_r;
-sigma_delta dac_r (.clk(clk_sys), .din(mix_r), .dout(audio_r));
+
+audio_filter afilt
+(
+	.clk    (clk_sys),
+	.aga    (AGA_BUILD),
+	.led    (pwr_led),
+	.mix    (aud_mix),
+	.cd32   (cd32_en),
+	.cdda_l (cdda_l),
+	.cdda_r (cdda_r),
+	.in_l   (paula_raw_l),
+	.in_r   (paula_raw_r),
+	.pcm_req(pcm_req),
+	.pcm_ce (pcm_ce),
+	.pcm_l  (pcm_l),
+	.pcm_r  (pcm_r),
+	.dac_l  (audio_l),
+	.dac_r  (audio_r)
+);
 
 endmodule

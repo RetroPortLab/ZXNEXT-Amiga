@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.30"
+#define VERSION "AmigaNext 0.12.31"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -64,6 +64,8 @@ static uint8_t video15k = 0;     // VGA connector: 15 kHz RGB + csync (SCART) in
 static uint8_t vga_mode = 0;
 static int8_t  next_rgb = -1;    // the Next's own setting: 1 RGB/SCART, 0 VGA/HDMI, -1 unknown
 static uint8_t hdmi_audio = 1;
+static uint8_t stereo_mix;           // 0 none, 1 25 %, 2 50 %, 3 mono (audio_filter.v)
+static const char *const mix_names[] = { "off", "25%", "50%", "mono" };
 static uint8_t scanlines;            // 0 off, 1 25 %, 2 50 %, 3 75 %
 static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 720 of HDMI
 static uint8_t hpos = 17;            // HDMI crop start, 0..34 (17 = centred)
@@ -119,6 +121,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "extram=%u\n", extram);                f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "cpu=%u\n", cputype);                  f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmi_audio=%u\n", hdmi_audio);        f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "joyswap=%u\n", joyswap);              f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "scanlines=%u\n", scanlines);          f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmifit=%u\n", hdmifit);              f_write(&f, line, strlen(line), &n);
@@ -168,6 +171,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "extram")) extram = atoi_(v) & 3;
 			else if (!strcmp(l, "cpu")) cputype = atoi_(v) & 3;
 			else if (!strcmp(l, "hdmi_audio")) hdmi_audio = v[0] != '0';
+			else if (!strcmp(l, "stereo_mix")) stereo_mix = atoi_(v) & 3;
 			else if (!strcmp(l, "joyswap")) joyswap = v[0] == '1';
 			else if (!strcmp(l, "scanlines")) scanlines = atoi_(v) & 3;
 			else if (!strcmp(l, "hdmifit")) hdmifit = v[0] == '1';
@@ -393,7 +397,7 @@ static void apply_config(int reload_kick)
 	spi_uio_cmd8(UIO_MM2_RST, 0);
 
 	spi_uio_cmd16(UIO_MM2_VID, 0);
-	spi_uio_cmd8(UIO_MM2_AUD, 0);
+	spi_uio_cmd8(UIO_MM2_AUD, stereo_mix);
 	spi_uio_cmd16(UIO_MM2_JOY, (joyswap ? 0x08 : 0) | (cd32 ? 0x04 : 0));   // swap ports; CD32 pads
 	input_set_joymap(keymap, !joyswap);   // Minimig: _joy1 (Next port 2) feeds Amiga port 2 unless swapped
 	if (cd32) cd32_init();
@@ -649,7 +653,7 @@ static void scan_dir(void)
 
 enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM, MI_EXTRAM, MI_CPU, MI_VIDEO, MI_OPTS, MI_RESET, MI_EXIT, MAIN_ITEMS };
 // options page: three settings, then the joystick port's inputs as keys
-enum { OI_SWAP, OI_HDMI, OI_MAP0, OPT_ITEMS = OI_MAP0 + JI_COUNT };
+enum { OI_SWAP, OI_HDMI, OI_MIX, OI_MAP0, OPT_ITEMS = OI_MAP0 + JI_COUNT };
 enum { VI_SCAN, VI_FIT, VI_HPOS, VI_VGA, VI_BOXES, VID_ITEMS };
 static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)", "dark (75%)" };
 static const char *const ji_names[JI_COUNT] = { "Right", "Left", "Down", "Up", "Fire 1 (B)", "Fire 2 (C)", "Pad X", "Pad A", "Pad Z", "Pad Y", "Pad Start" };
@@ -778,12 +782,13 @@ static void draw_menu(void)
 			int sel = i == menu_sel, l = 1 + i;
 			if (i == OI_SWAP) osd_item(l, IC_JOYSTICK, "Ports", joyswap ? "Next 1 = Amiga 2" : "Next 2 = Amiga 2", sel, 1);
 			else if (i == OI_HDMI) osd_item(l, IC_AUDIO, "HDMI audio", hdmi_audio ? "on" : "off (DVI)", sel, 1);
+			else if (i == OI_MIX) osd_item(l, IC_AUDIO, "Stereo mix", mix_names[stereo_mix], sel, 1);
 			else {
 				int j = i - OI_MAP0;
 				osd_item(l, IC_KEYBOARD, ji_names[j], i == capture_item ? "press a key" : amiga_key_name(keymap[j]), sel, 0);
 			}
 		}
-		osd_rule(1 + OI_HDMI);
+		osd_rule(1 + OI_MIX);
 		draw_footer(capture_item >= 0 ? "Press the Amiga key to use" : menu_sel >= OI_MAP0 ? "Enter set key   Del joystick" : "\x1e \x1f change   Esc back", 0);
 	}
 	else {
@@ -977,6 +982,7 @@ static void menu_key(int k)
 		case MK_LEFT: case MK_RIGHT: case MK_ENTER:
 			if (menu_sel == OI_SWAP) { joyswap ^= 1; apply_joystick(); cfg_save(); }
 			else if (menu_sel == OI_HDMI) { hdmi_audio ^= 1; set_misc(); cfg_save(); }
+			else if (menu_sel == OI_MIX) { stereo_mix = (stereo_mix + (k == MK_LEFT ? 3 : 1)) & 3; spi_uio_cmd8(UIO_MM2_AUD, stereo_mix); cfg_save(); }
 			else if (k == MK_ENTER) { capture_item = menu_sel; input_capture(1); }
 			break;
 		}
