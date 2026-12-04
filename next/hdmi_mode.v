@@ -1,25 +1,43 @@
-// AmigaNext HDMI mode: PAL or NTSC output, from the length of the Amiga's
-// frame, and the changeover between the two pixel clocks.
+// AmigaNext HDMI mode: which of three outputs HDMI sends, from the Amiga's
+// own signal, and the changeover between the three pixel clock pairs.
 //
-// 576p (864 clocks per line at 27 MHz) has exactly the line period of a
-// doubled PAL line (908 clk_sys).  A doubled NTSC line is 910 clk_sys, so
-// 480p (858 clocks per line) needs a 26.7536 MHz pixel clock, 33/35 of
-// clk_sys, to have exactly that period.  Each mode then has standard,
-// constant line lengths and stays in step with the Amiga without a frame
-// buffer.  clocks.v makes both clock pairs and switches between them.
+//   576p  (PAL, 15 kHz screens)   864 clocks per line at 27 MHz
+//   480p  (NTSC, 15 kHz screens)  858 clocks per line at 26.7536 MHz
+//   own   (27-31 kHz screens)     the Amiga's own line and frame, 28.375 MHz
 //
-// The mode changes after two frames in a row of the other standard.  HDMI is
-// held in reset (hold) while the clocks are switched.  Frames of any other
-// length (programmable-beam modes) change nothing.
+// 576p has exactly the line period of a doubled PAL line (908 clk_sys), and
+// 480p at 33/35 of clk_sys that of a doubled NTSC line (910 clk_sys), so each
+// has standard, constant line lengths and stays in step with the Amiga
+// without a frame buffer.
+//
+// A programmable-beam screen mode (DblPAL, DblNTSC, Multiscan, Euro72, ...)
+// is not line-doubled (see linedoubler.v).  Its line fits neither standard
+// mode, so it is sent as it is: this module measures the line length, the
+// lines per frame and the size of the picture, and hdmi_576p repeats that
+// timing at a pixel clock equal to clk_sys.  The monitor must accept the
+// mode; nothing is scaled.
+//
+// The mode changes after two frames in a row that ask for the same change.
+// HDMI is held in reset (hold) while the clocks are switched and while new
+// measurements are taken over.  A 15 kHz frame that is neither PAL nor NTSC
+// changes nothing.
 //
 // GPL-3.0
 
 module hdmi_mode
 (
-	input      clk,          // clk_sys
-	input      vs,           // Amiga vertical sync (either polarity: edges are used)
-	output reg ntsc = 0,     // pixel clock select and 480p mode
-	output reg hold = 0      // hold HDMI in reset: the clocks are changing
+	input             clk,          // clk_sys
+	input             vs,           // Amiga vertical sync (either polarity: edges are used)
+	input             de,           // picture enable of the signal sent to HDMI
+	input             bypass,       // line doubler: the screen mode has 27-31 kHz lines
+	output reg        ntsc = 0,     // pixel clock select and 480p mode
+	output reg        pt = 0,       // pixel clock select and the Amiga's own timing
+	output reg        hold = 0,     // hold HDMI in reset: the clocks are changing
+	// the Amiga's own timing, in clk_sys clocks and lines; changes only in hold
+	output reg [10:0] pt_htot = 11'd1032,
+	output reg  [9:0] pt_vtot = 10'd565,
+	output reg [10:0] pt_hact = 11'd800,
+	output reg  [9:0] pt_vact = 10'd512
 );
 
 // clk_sys per frame: PAL 624-626 x 908 = 566592-568408,
@@ -30,32 +48,98 @@ localparam [19:0] NTSC_MIN = 20'd455000, NTSC_MAX = 20'd500000;
 reg  [1:0] vs_s = 0;
 reg        vs_d = 0;
 reg [19:0] fp = 0;
-reg  [1:0] prev = 2'd2;
+reg  [1:0] prev = 2'd3;
 reg [12:0] seq = 0;
-reg        target = 0;
+reg  [1:0] target = 0;
 
 wire [1:0] cls = (fp >= PAL_MIN  && fp <= PAL_MAX)  ? 2'd0 :
-                 (fp >= NTSC_MIN && fp <= NTSC_MAX) ? 2'd1 : 2'd2;
+                 (fp >= NTSC_MIN && fp <= NTSC_MAX) ? 2'd1 : 2'd3;
+wire [1:0] mode = pt ? 2'd2 : {1'b0, ntsc};
+
+// ------------------------------------------------------------------ measurement
+function [10:0] absd(input [10:0] a, input [10:0] b);
+	absd = (a > b) ? a - b : b - a;
+endfunction
+
+reg        de_d = 0;
+reg [10:0] since = 0, last = 0;     // clocks since the last line began
+reg [10:0] hlen = 11'd908;          // line length: two lines in a row agree
+reg        hlen_ok = 0;
+reg [10:0] wcnt = 0, wmax = 0;      // picture width
+reg  [9:0] acnt = 0;                // picture lines
+reg [10:0] lx = 0;                  // counts lines of hlen through the frame
+reg  [9:0] lcnt = 0;
+reg [10:0] hlen_p = 0;
+reg  [9:0] vtot_p = 0;
+reg        differs_p = 0;
+
+wire        de_rise = de & ~de_d;
+wire  [9:0] vtot_m  = lcnt + ((lx >= {1'b0, hlen[10:1]}) ? 10'd1 : 10'd0);
+wire [10:0] hmax    = hlen - 11'd80;                       // room for sync and the data islands
+wire [10:0] hact_m  = (wmax > 11'd1024 ? 11'd1024 : wmax) > hmax ? hmax : (wmax > 11'd1024 ? 11'd1024 : wmax);
+wire        pt_valid = hlen_ok && hlen >= 11'd600 && hlen <= 11'd1400 &&
+                       vtot_m >= 10'd200 && vtot_m <= 10'd1000 &&
+                       wmax >= 11'd300 && acnt >= 10'd100 && acnt + 10'd8 <= vtot_m &&
+                       absd(hlen, hlen_p) <= 11'd2 && absd({1'b0, vtot_m}, {1'b0, vtot_p}) <= 11'd1;
+wire  [1:0] want    = bypass ? (pt_valid ? 2'd2 : mode) :
+                      (cls != 2'd3) ? cls : (pt ? 2'd0 : mode);
+wire        differs = pt && want == 2'd2 &&
+                      (absd(hlen, pt_htot) > 11'd2 || absd({1'b0, vtot_m}, {1'b0, pt_vtot}) > 11'd2 ||
+                       absd(hact_m, pt_hact) > 11'd8 || absd({1'b0, acnt}, {1'b0, pt_vact}) > 11'd8);
 
 always @(posedge clk) begin
 	vs_s <= {vs_s[0], vs};
 	vs_d <= vs_s[1];
+	de_d <= de;
 	if (fp != 20'hFFFFF) fp <= fp + 1'd1;
 
+	// line length, from the start of one picture line to the next
+	since <= de_rise ? 11'd1 : (&since ? since : since + 1'd1);
+	if (de_rise) begin
+		if (since + 11'd2 >= last && last + 11'd2 >= since && since > 11'd400) begin hlen <= since; hlen_ok <= 1; end
+		last <= since;
+		acnt <= acnt + 1'd1;
+	end
+	// picture width
+	if (de) wcnt <= wcnt + 1'd1;
+	else begin
+		if (de_d && wcnt > wmax) wmax <= wcnt;
+		wcnt <= 0;
+	end
+	// lines in the frame
+	if (lx >= hlen - 1'd1) begin lx <= 0; lcnt <= lcnt + 1'd1; end
+	else lx <= lx + 1'd1;
+
 	if (vs_s[1] & ~vs_d) begin
-		fp   <= 0;
-		prev <= cls;
-		if (!hold && cls != 2'd2 && cls == prev && cls[0] != ntsc) begin
+		fp        <= 0;
+		prev      <= want;
+		differs_p <= differs;
+		hlen_p    <= hlen;
+		vtot_p    <= vtot_m;
+		lx        <= 0;
+		lcnt      <= 0;
+		acnt      <= 0;
+		wmax      <= 0;
+		if (!hold && ((want != mode && want == prev) || (differs && differs_p))) begin
 			hold   <= 1;
-			target <= cls[0];
+			target <= want;
 			seq    <= 0;
+			if (want == 2'd2) begin
+				pt_htot <= hlen;
+				pt_vtot <= vtot_m;
+				pt_hact <= hact_m;
+				pt_vact <= acnt;
+			end
 		end
 	end
 
 	if (hold) begin
 		seq <= seq + 1'd1;
-		if (seq == 13'd1024) ntsc <= target;     // HDMI is in reset: switch the clocks
-		if (&seq) hold <= 0;                     // 0.29 ms: both clock muxes have settled
+		if (seq == 13'd1024) begin               // HDMI is in reset: switch the clocks
+			ntsc <= (target == 2'd1);
+			pt   <= (target == 2'd2);
+		end
+		if (&seq) hold <= 0;                     // 0.29 ms: the clock muxes have settled
 	end
 end
 

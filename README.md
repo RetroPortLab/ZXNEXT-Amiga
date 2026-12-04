@@ -1,18 +1,25 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.27.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.28.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.27; a release zip may be a version or two behind it).
+(the source here is 0.12.28; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.28:** HDMI for screen modes with 27-31 kHz lines (DblPAL, DblNTSC, Multiscan,
+Euro72 and other programmable-beam modes). They are sent over HDMI with the Amiga's own
+timing, at a 28.375 MHz pixel clock, with sound: for example DblPAL as about 1032 x 565
+total at 49 Hz. Nothing is scaled, so the monitor has to accept the mode; most computer
+monitors do, a TV may not. The screen blanks for a moment at each change, and a change
+takes about four frames to be recognised. PAL and NTSC screens are sent as before.
 
 **New in 0.12.27:** Next keyboard (thanks to Roman Romanchuk): **Extend + a letter** types the
 symbol on that key's Symbol Shift legend (`- = + ^ : ? / * ~ | \ { } < > [ ] _`),
@@ -27,8 +34,7 @@ together with a key is no longer lost. See [Controls](#controls).
   low-pass filter ahead of the 48 kHz HDMI samples. HDMI sound is cleaner.
 - **VGA:** screen modes with 27-31 kHz lines (DblPAL, DblNTSC, Multiscan, Euro72) go
   straight to the VGA connector at their own timing instead of being line-doubled, so
-  they show at full width on a multisync monitor. HDMI still has no proper picture in
-  those modes.
+  they show at full width on a multisync monitor.
 - **CPU (AGA core):** in 68020 mode all Kickstart reads take the fast memory path, and
   **68020 turbo** also reads chip RAM data that way (before, it was the same as 68020).
 
@@ -105,7 +111,7 @@ and build fixes (see the [release notes](https://github.com/RetroPortLab/ZXNEXT-
 
 Both cores have:
 
-- **Video:** HDMI at 720 x 576, 50 Hz (720 x 480, 60 Hz for NTSC screens), with sound; VGA at 31 kHz, or 15 kHz RGB for SCART.
+- **Video:** HDMI at 720 x 576, 50 Hz (720 x 480, 60 Hz for NTSC screens; 27-31 kHz screen modes at their own timing), with sound; VGA at 31 kHz, or 15 kHz RGB for SCART.
 - **Drives:** floppy disks (`.adf`) and hard disks (`.hdf`) from the SD card.
 - **Input:** a PS/2 keyboard and mouse, the Next's own keyboard, and two joystick ports.
 - **Menu:** an on-screen menu for disks, machine type, video and controls, with colour, icons and a help bar.
@@ -436,7 +442,7 @@ are on until the menu software starts, then follow the **Status boxes** video op
 
 - **CPU:** the AGA core's 68020 isn't cycle exact; use the A500 core for timing-sensitive demos and games.
 - **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core). With the Pi, the AGA core adds 4 MB of (slower) fast RAM.
-- **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Productivity) show no proper picture on HDMI; on VGA they are shown at their own timing (a multisync monitor is needed).
+- **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Euro72) are sent at their own timing on HDMI and VGA, which the monitor must accept.
 - **CD images:** CHD isn't supported directly; convert to `.cue`/`.bin`.
 - **Archives:** `.lha` files must be unpacked onto a hard disk image on a PC.
 - **CD32 FMV:** needs the SD card to keep up with double-speed CD (300 KB/s); if FMV stutters, try a faster SD card or CPU: 68020 turbo.
@@ -521,7 +527,7 @@ next/          Next-specific parts written for this port:
   host_soc.v        PicoRV32 control CPU (replaces MiSTer's ARM), SD burst reads
   linedoubler.v     15 kHz to 31 kHz (27-31 kHz modes pass through), plus scanlines in amiganext_core.v
   audio_filter.v    A500 and LED filters, low-pass ahead of the 48 kHz HDMI samples
-  hdmi_576p.v       720x576p50 / 720x480p60 HDMI from its own PLL, line buffer, Next-style serialiser
+  hdmi_576p.v       720x576p50 / 720x480p60 / own-timing HDMI from its own PLLs, line buffer, Next-style serialiser
   hdmi/hdmi_tx.sv   HDMI transmitter with audio (packets from hdl-util/hdmi)
   host_ide.v        Gayle IDE registers on the control CPU's host port
   pi_bridge.v       the Pi Zero as a 4 MB Zorro II memory board, over its GPIO pins

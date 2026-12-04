@@ -91,7 +91,7 @@ assign flash_cs_n_o = 1'b1;
 // ------------------------------------------------------------------ clocks
 wire clk_sys, clk_114, clk_ph, clk_pix, clk_pix5, locked, locked_hdmi;
 
-wire pix_ntsc, hdmi_hold;
+wire pix_ntsc, pix_pt, hdmi_hold;
 
 clocks clocks
 (
@@ -100,6 +100,7 @@ clocks clocks
 	.clk_114 (clk_114),
 	.clk_ph  (clk_ph),
 	.pix_ntsc(pix_ntsc),
+	.pix_pt  (pix_pt),
 	.clk_pix (clk_pix),
 	.clk_pix5(clk_pix5),
 	.locked_hdmi(locked_hdmi),
@@ -117,7 +118,7 @@ wire  [1:0] ps2_clk_low, ps2_dat_low;
 wire [23:0] osd_rgb;
 wire        osd_de, osd_hs, osd_vs;
 wire [23:0] hdmi_rgb;
-wire        hdmi_de, hdmi_vs;
+wire        hdmi_de, hdmi_vs, hdmi_bypass;
 wire  [7:0] misc;
 wire [15:0] video_cfg;
 wire [15:0] pcm_l, pcm_r;
@@ -179,6 +180,7 @@ amiganext_core core
 	.hdmi_rgb    (hdmi_rgb),
 	.hdmi_de     (hdmi_de),
 	.hdmi_vs     (hdmi_vs),
+	.hdmi_bypass (hdmi_bypass),
 	.vga_r       (vga_r),
 	.vga_g       (vga_g),
 	.vga_b       (vga_b),
@@ -237,7 +239,22 @@ generate for (gi = 0; gi < 4; gi = gi + 1) begin : vga_bits
 end endgenerate
 
 // ------------------------------------------------------------------ HDMI (video + audio)
-hdmi_mode hdmi_mode (.clk(clk_sys), .vs(hdmi_vs), .ntsc(pix_ntsc), .hold(hdmi_hold));
+wire [10:0] pt_htot, pt_hact;
+wire  [9:0] pt_vtot, pt_vact;
+hdmi_mode hdmi_mode
+(
+	.clk    (clk_sys),
+	.vs     (hdmi_vs),
+	.de     (hdmi_de),
+	.bypass (hdmi_bypass),
+	.ntsc   (pix_ntsc),
+	.pt     (pix_pt),
+	.hold   (hdmi_hold),
+	.pt_htot(pt_htot),
+	.pt_vtot(pt_vtot),
+	.pt_hact(pt_hact),
+	.pt_vact(pt_vact)
+);
 
 hdmi_576p hdmi
 (
@@ -254,6 +271,11 @@ hdmi_576p hdmi
 	.clk_pix (clk_pix),
 	.clk_x5  (clk_pix5),
 	.ntsc    (pix_ntsc),
+	.pt      (pix_pt),
+	.pt_htot (pt_htot),
+	.pt_vtot (pt_vtot),
+	.pt_hact (pt_hact),
+	.pt_vact (pt_vact),
 	.rst     (~locked_hdmi | hdmi_hold),   // picture stays up through core resets
 	.tmds_p  (hdmi_p_o),
 	.tmds_n  (hdmi_n_o)

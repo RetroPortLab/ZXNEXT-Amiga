@@ -22,9 +22,18 @@ import "DPI-C" function int  hdmi_report(input int lo_cts, input int hi_cts);
 
 reg clk_sys = 0, clk_pix_p = 0, clk_x5_p = 0, clk_pix_n = 0, clk_x5_n = 0;
 // the clock muxes of clocks.v, switched by hdmi_mode
-wire ntsc, hold;
-wire clk_pix = ntsc ? clk_pix_n : clk_pix_p;
-wire clk_x5  = ntsc ? clk_x5_n  : clk_x5_p;
+wire ntsc, pt, hold;
+reg  clk_pix_t = 0, clk_x5_t = 0;
+wire clk_pix = pt ? clk_pix_t : ntsc ? clk_pix_n : clk_pix_p;
+wire clk_x5  = pt ? clk_x5_t  : ntsc ? clk_x5_n  : clk_x5_p;
+// own-timing pair: clk_sys in frequency (any phase) and five times that
+initial begin
+	#7000;
+	forever begin
+		repeat (5) begin #3456 clk_x5_t = ~clk_x5_t; end
+		clk_pix_t = ~clk_pix_t;
+	end
+end
 // NTSC pair: clk_sys x 33/35 (26.7536 MHz) and five times that
 initial forever begin
 	repeat (5) begin #3665.454545 clk_x5_n = ~clk_x5_n; end
@@ -37,7 +46,12 @@ initial forever begin                               // 36.32 ns  (227 units), x5
 end
 
 // ---------------------------------------------------------------- source
-`ifdef SRC_NTSC
+`ifdef SRC_PT
+// a DblPAL-like screen, not line-doubled: sent with its own timing
+localparam HT = 1032, VT = 565, HDE = 60, VDE = 30, NX = 880, NY = 512;
+localparam OHT = 1032, OVT = 565, ODE = 512;
+localparam CTS_LO = 28365, CTS_HI = 28385;
+`elsif SRC_NTSC
 localparam HT = 910, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;
 localparam OHT = 858, OVT = 524, ODE = 480;   // 480p at the NTSC pixel clock
 localparam CTS_LO = 26744, CTS_HI = 26764;
@@ -47,23 +61,35 @@ localparam OHT = 864, OVT = 624, ODE = 576;
 localparam CTS_LO = 26990, CTS_HI = 27010;
 `endif
 reg [10:0] hc = 0; reg [9:0] vc = 0;
+reg byp = 0;
+reg [10:0] nx = NX; reg [9:0] ny = NY;
 `ifdef SRC_SWITCH
-// PAL, then NTSC, then an odd 312-line frame (as a programmable-beam mode
-// might give), then PAL again
+// PAL, then NTSC, then an odd 312-line frame, then PAL again
 reg [10:0] ht = 908; reg [9:0] vt = 624;
 initial begin
 	#(64'd60_000_000_000)  begin ht = 910; vt = 524; end
 	#(64'd60_000_000_000)  begin ht = 908; vt = 312; end
 	#(64'd30_000_000_000)  begin ht = 908; vt = 624; end
 end
+`elsif SRC_PTSW
+// PAL, then a DblPAL-like screen, then a Multiscan-like one, then PAL again
+reg [10:0] ht = 908; reg [9:0] vt = 624;
+initial begin
+	#(64'd60_000_000_000)  begin ht = 1032; vt = 565; nx = 880; ny = 512; byp = 1; end
+	#(64'd120_000_000_000) begin ht = 900;  vt = 525; nx = 760; ny = 480; end
+	#(64'd120_000_000_000) begin ht = 908;  vt = 624; nx = 754; ny = 566; byp = 0; end
+end
 `else
 wire [10:0] ht = HT; wire [9:0] vt = VT;
+`ifdef SRC_PT
+initial byp = 1;
+`endif
 `endif
 always @(posedge clk_sys) begin
 	hc <= (hc >= ht - 1) ? 11'd0 : hc + 1'd1;
 	if (hc >= ht - 1) vc <= (vc >= vt - 1) ? 10'd0 : vc + 1'd1;
 end
-wire        de_in = hc >= HDE && hc < HDE + NX && vc >= VDE && vc < VDE + NY && vc < vt - 4;
+wire        de_in = hc >= HDE && hc < HDE + nx && vc >= VDE && vc < VDE + ny && vc < vt - 4;
 wire        vs_in = vc < 3;
 wire [9:0]  ly    = vc - VDE;
 wire [10:0] lx    = hc - HDE;
@@ -81,10 +107,12 @@ always @(posedge clk_sys) begin
 end
 
 wire [3:0] tp, tn;
-hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .ntsc(ntsc), .hold(hold));
+wire [10:0] pt_htot, pt_hact; wire [9:0] pt_vtot, pt_vact;
+hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .ntsc(ntsc), .pt(pt), .hold(hold),
+	.pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact));
 
 hdmi_576p dut (
-	.ntsc(ntsc),
+	.ntsc(ntsc), .pt(pt), .pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact),
 	.clk_sys(clk_sys), .rgb_in(rgb_in), .de_in(de_in), .vs_in(vs_in),
 	.pcm_l(saw), .pcm_r(~saw), .pcm_ce(pcm_ce), .dvi_mode(1'b0),
 `ifdef HDMI_FIT
@@ -99,7 +127,7 @@ integer frames = 0, errs = 0, pix_ok = 0, ser_ok = 0, ser_bad = 0;
 integer hcnt = 0, lcnt = 0, hs_len = 0, vs_lines = 0, de_lines = 0, de_px = 0;
 integer line_len = 0, last_line_len = 0, frame_lines = 0;
 reg hs_d = 0, vs_d = 0, de_d = 0;
-reg [9:0] hp = 0, vp = 0;
+reg [10:0] hp = 0; reg [9:0] vp = 0;
 
 // the registered outputs correspond to the previous clock's h/v
 always @(posedge clk_pix) if (!dut.rst_pix[3]) hdmi_tick(dut.tmds0, dut.tmds1, dut.tmds2, dut.rgb_o, dut.de_o, dut.vs_o);
@@ -107,6 +135,8 @@ always @(posedge clk_pix) if (!dut.rst_pix[3]) hdmi_tick(dut.tmds0, dut.tmds1, d
 `ifdef HDMI_FIT
 wire [20:0] hm = hp * 11'd1072;
 wire [23:0] exp_px = {vp, 1'b0, hm[19:10], 3'b101};
+`elsif SRC_PT
+wire [23:0] exp_px = {vp, hp, 3'b101};
 `else
 wire [23:0] exp_px = {vp, 11'(hp + 17), 3'b101};
 `endif
@@ -123,7 +153,11 @@ always @(posedge clk_pix) begin
 			if (lcnt != OVT) begin errs = errs + 1; $display("frame %0d: %0d lines", frames, lcnt); end
 			if (de_lines != ODE) begin errs = errs + 1; $display("frame %0d: %0d DE lines", frames, de_lines); end
 		end
+`ifdef SRC_PT
+		frames <= dut.mpt ? frames + 1 : 0; lcnt <= 0; de_lines <= 0;   // checks start once the own timing is in use
+`else
 		frames <= frames + 1; lcnt <= 0; de_lines <= 0;
+`endif
 	end
 	if (dut.de_o && !de_d) de_lines <= de_lines + 1;
 	if (frames >= 2 && dut.de_o) begin
@@ -191,10 +225,36 @@ initial begin
 	else $display("HDMI SWITCH FAIL");
 	$finish;
 end
+`elsif SRC_PTSW
+integer sw_vs = 0, sw_gap = 0, sw_hc = 0, sw_ll = 0, sw_seen_pt = 0, sw_own_a = 0, sw_own_b = 0;
+reg sw_vsd = 0, sw_hsd = 0;
+always @(posedge clk_pix) if (!dut.rst_pix[3]) begin
+	sw_vsd <= dut.vs_o; sw_hsd <= dut.hs_o;
+	sw_gap <= sw_gap + 1; sw_hc <= sw_hc + 1;
+	if (dut.hs_o && !sw_hsd) begin sw_ll <= sw_hc; sw_hc <= 1; end
+	if (dut.vs_o && !sw_vsd) begin
+		$display("[ptsw] %0t ms: vsync, frame %0d clocks, line %0d, mode %0s (own %0d x %0d in %0d x %0d), errors %0d", $time / 1000000000, sw_gap, sw_ll,
+			dut.mpt ? "own" : dut.m480 ? "480p" : "576p", pt_hact, pt_vact, pt_htot, pt_vtot, errs);
+		if (dut.mpt) sw_seen_pt = sw_seen_pt + 1;
+		if (dut.mpt && sw_ll == 1032 && sw_gap >= 1032 * 565 - 2 && sw_gap <= 1032 * 565 + 2) sw_own_a = sw_own_a + 1;
+		if (dut.mpt && sw_ll == 900  && sw_gap >= 900 * 525 - 2 && sw_gap <= 900 * 525 + 2)  sw_own_b = sw_own_b + 1;
+		sw_vs <= sw_vs + 1; sw_gap <= 0;
+	end
+end
+initial begin
+	#(64'd400_000_000_000);
+	if (sw_seen_pt >= 8 && sw_own_a >= 2 && sw_own_b >= 3 && !dut.mpt && !dut.m480) $display("HDMI OWN-TIMING SWITCH PASS");
+	else $display("HDMI OWN-TIMING SWITCH FAIL");
+	$finish;
+end
 `else
 integer ok;
 initial begin
+`ifdef SRC_PT
+	#(64'd220_000_000_000);
+`else
 	#(64'd90_000_000_000);
+`endif
 	$display("frames %0d  boundaries %0d  pixels ok %0d  serial words ok %0d bad %0d  errors %0d", frames, bounds, pix_ok, ser_ok, ser_bad, errs);
 	ok = hdmi_report(CTS_LO, CTS_HI);
 	if (ok && errs == 0 && frames >= 3 && pix_ok > 800000 && ser_bad == 0 && ser_ok > 100000) $display("HDMI PASS");

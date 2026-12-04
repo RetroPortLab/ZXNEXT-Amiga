@@ -1,6 +1,7 @@
 // AmigaNext HDMI output as standard 720x576p 50 Hz (CEA-861 VIC 17,
 // 27 MHz pixel clock), the mode the Next's own core uses and every TV accepts,
-// or 720x480p 59.4 Hz for NTSC Amiga screens (see the output timing below).
+// or 720x480p 59.4 Hz for NTSC Amiga screens (see the output timing below),
+// or the Amiga's own timing for screen modes with 27-31 kHz lines.
 //
 // The line-doubled Amiga picture (28.375 MHz, 908 clocks per line) and
 // 576p (27 MHz, 864 clocks per line) have exactly the same line period,
@@ -30,6 +31,11 @@ module hdmi_576p
 	input         pcm_ce,
 	input         dvi_mode,
 	input         ntsc,         // from hdmi_mode: 480p, and clk_pix is the NTSC clock
+	input         pt,           // from hdmi_mode: the Amiga's own timing, and clk_pix = clk_sys in frequency
+	input  [10:0] pt_htot,      // that timing (constant while pt is in use): clocks per line,
+	input   [9:0] pt_vtot,      // lines per frame,
+	input  [10:0] pt_hact,      // picture width
+	input   [9:0] pt_vact,      // and height
 	input         fit,          // squeeze all 754 Amiga pixels into 720 (nearest)
 	input   [5:0] crop,         // otherwise: first Amiga pixel shown (17 = centred)
 
@@ -52,7 +58,8 @@ reg  [23:0] buf_mem [0:4095];
 // write address: the whole line when fitting, else from the crop point
 reg         fit_s = 0;
 reg   [5:0] crop_s = 6'd17;
-always @(posedge clk_sys) begin fit_s <= fit; crop_s <= (crop > 6'd34) ? 6'd34 : crop; end
+// own timing: the whole line, from its first pixel, as when fitting
+always @(posedge clk_sys) begin fit_s <= fit | pt; crop_s <= (crop > 6'd34) ? 6'd34 : crop; end
 wire [10:0] xw = fit_s ? xin : xin - {5'd0, crop_s};
 reg         wr_d = 0;
 reg   [9:0] wa_d = 0;
@@ -90,32 +97,43 @@ end
 // exactly as long as one doubled Amiga line, with standard line lengths:
 //   PAL  (ntsc = 0): 720x576p, 864 clocks per line at 27 MHz
 //   NTSC (ntsc = 1): 720x480p, 858 clocks per line at 26.7536 MHz
-// The output is re-aligned to the Amiga frame only when the frame matches
-// the mode; a frame of any other length (a programmable-beam mode, a mode
-// change in progress) leaves the output free-running, so a frame is never
-// cut short and the monitor always gets its vsync.
-localparam H_ACT = 10'd720;
-localparam LOCKH = 10'd4;
+//   own  (pt = 1):   the Amiga's line and frame as hdmi_mode measured them,
+//                    at a clock equal to clk_sys in frequency (from its own
+//                    PLL, so the line buffer is crossed as in the other modes)
+// In 576p and 480p the output is re-aligned to the Amiga frame only when the
+// frame matches the mode; a frame of any other length (a mode change in
+// progress) leaves the output free-running, so a frame is never cut short
+// and the monitor always gets its vsync.
+localparam LOCKH = 11'd4;
 localparam [19:0] PAL_MIN  = 20'd520000, PAL_MAX  = 20'd560000;   // 624 x 864 = 539136
 localparam [19:0] NTSC_MIN = 20'd435000, NTSC_MAX = 20'd465000;   // 524 x 858 = 449592
 
 reg   [1:0] ntsc_s = 0;
+reg   [1:0] pt_ss = 0;
 reg         m480 = 0;                       // 0: 576p, 1: 480p (changes only while in reset)
-always @(posedge clk_pix) begin ntsc_s <= {ntsc_s[0], ntsc}; m480 <= ntsc_s[1]; end
-wire  [9:0] H_SS  = m480 ? 10'd736 : 10'd732;
-wire  [9:0] H_SE  = m480 ? 10'd798 : 10'd796;
-wire  [9:0] H_TOT = m480 ? 10'd858 : 10'd864;
-wire  [9:0] V_ACT = m480 ? 10'd480 : 10'd576;
-wire  [9:0] V_SS  = m480 ? 10'd489 : 10'd581;
-wire  [9:0] V_SE  = m480 ? 10'd495 : 10'd586;
-wire  [9:0] V_TOT = m480 ? 10'd525 : 10'd625;
+reg         mpt = 0;                        // the Amiga's own timing (changes only while in reset)
+always @(posedge clk_pix) begin
+	ntsc_s <= {ntsc_s[0], ntsc}; m480 <= ntsc_s[1];
+	pt_ss  <= {pt_ss[0], pt};    mpt  <= pt_ss[1];
+end
+// own timing: sync 16 clocks after the picture, vertical sync a quarter of the way into the blanking
+wire  [9:0] pt_vfp = {2'b00, pt_vtot[9:2]} - {2'b00, pt_vact[9:2]};
+wire [10:0] H_ACT = mpt ? pt_hact          : 11'd720;
+wire [10:0] H_SS  = mpt ? pt_hact + 11'd16 : m480 ? 11'd736 : 11'd732;
+wire [10:0] H_SE  = mpt ? pt_hact + 11'd56 : m480 ? 11'd798 : 11'd796;
+wire [10:0] H_TOT = mpt ? pt_htot          : m480 ? 11'd858 : 11'd864;
+wire  [9:0] V_ACT = mpt ? pt_vact          : m480 ? 10'd480 : 10'd576;
+wire  [9:0] V_SS  = mpt ? pt_vact + pt_vfp + 10'd1 : m480 ? 10'd489 : 10'd581;
+wire  [9:0] V_SE  = mpt ? pt_vact + pt_vfp + 10'd4 : m480 ? 10'd495 : 10'd586;
+wire  [9:0] V_TOT = mpt ? pt_vtot          : m480 ? 10'd525 : 10'd625;
 wire  [9:0] LOCKV = V_TOT - 10'd2;          // input line 0 starts here: output line 0 is 2 lines later
 
-reg [9:0] h = 0, v = 0;
+reg [10:0] h = 0;
+reg  [9:0] v = 0;
 reg [2:0] sync_s = 0;
 reg [9:0] lines_out = 10'd574;
 reg [19:0] fp = 0;                          // clk_pix since the last Amiga frame start
-wire      frame_ok = m480 ? (fp >= NTSC_MIN && fp <= NTSC_MAX) : (fp >= PAL_MIN && fp <= PAL_MAX);
+wire      frame_ok = mpt | (m480 ? (fp >= NTSC_MIN && fp <= NTSC_MAX) : (fp >= PAL_MIN && fp <= PAL_MAX));
 wire frame_t = sync_s[2] ^ sync_s[1];
 
 always @(posedge clk_pix) begin
@@ -134,7 +152,7 @@ always @(posedge clk_pix) begin
 		if (frame_ok) begin
 			// a frame of the current mode: lock to it
 			v <= LOCKV;
-			if (h > LOCKH + 10'd2 || h + 10'd2 < LOCKH) h <= LOCKH + 1'd1;
+			if (h > LOCKH + 11'd2 || h + 11'd2 < LOCKH) h <= LOCKH + 1'd1;
 		end
 	end
 end
@@ -143,14 +161,14 @@ end
 // (h * 1072 / 1024: 0..753 over the 720 output pixels)
 reg         fit_p = 0;
 always @(posedge clk_pix) fit_p <= fit;
-wire [20:0] hmul = h * 11'd1072;
-wire  [9:0] hr = fit_p ? hmul[19:10] : h;
+wire [20:0] hmul = h[9:0] * 11'd1072;
+wire  [9:0] hr = (fit_p & ~mpt) ? hmul[19:10] : h[9:0];
 reg  [23:0] pix;
 reg         de_o = 0, hs_o = 0, vs_o = 0, show = 0;
 wire        act = (h < H_ACT) && (v < V_ACT);
 always @(posedge clk_pix) begin
 	pix  <= buf_mem[{v[1:0], hr}];
-	show <= act && (v < lines_out);
+	show <= act && (mpt || v < lines_out);
 	de_o <= act;
 	hs_o <= (h >= H_SS) && (h < H_SE);
 	vs_o <= (v >= V_SS) && (v < V_SE);
@@ -171,9 +189,10 @@ end
 
 // 48 kHz sample enable from 27 MHz (27000000 / 48000 = 562.5)
 // PAL: 27 MHz / 48 kHz = 1125/2.  NTSC: 26.7536 MHz / 48 kHz = 62425/112.
+// Own timing: 28.375 MHz / 48 kHz = 28375/48.
 reg [16:0] acc = 0;
-wire [16:0] a_step = m480 ? 17'd112   : 17'd2;
-wire [16:0] a_mod  = m480 ? 17'd62425 : 17'd1125;
+wire [16:0] a_step = mpt ? 17'd48    : m480 ? 17'd112   : 17'd2;
+wire [16:0] a_mod  = mpt ? 17'd28375 : m480 ? 17'd62425 : 17'd1125;
 reg        audio_ce = 0;
 always @(posedge clk_pix) begin
 	audio_ce <= 0;
@@ -201,6 +220,7 @@ hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VI
 	.audio_r (smp_pix[15:0]),
 	.dvi_mode(dvi_mode),
 	.vic_alt (m480),           // 480p: VIC 2, 720x480p 4:3, so screens keep the 4:3 shape
+	.vic_none(mpt),            // own timing: not a CEA mode
 	.tmds0   (tmds0),
 	.tmds1   (tmds1),
 	.tmds2   (tmds2)

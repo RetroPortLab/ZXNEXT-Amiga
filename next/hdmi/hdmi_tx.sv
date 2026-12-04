@@ -30,6 +30,7 @@ module hdmi_tx
 	input  logic [15:0] audio_r,
 	input  logic        dvi_mode,     // 1 = plain DVI, no data islands
 	input  logic        vic_alt,      // send VIC_ALT in place of VIC (leave unconnected if unused)
+	input  logic        vic_none,     // send no video code: not a CEA mode (leave unconnected if unused)
 	output logic [9:0]  tmds0,        // blue
 	output logic [9:0]  tmds1,        // green
 	output logic [9:0]  tmds2         // red
@@ -146,7 +147,7 @@ logic [15:0] audio_word [1:0];
 assign audio_word[0] = audio_l;
 assign audio_word[1] = audio_r;
 
-wire [6:0] vic_now = (VIC_ALT >= 0 && vic_alt == 1'b1) ? 7'(VIC_ALT) : 7'(VIC);
+wire [6:0] vic_now = (vic_none == 1'b1) ? 7'd0 : (VIC_ALT >= 0 && vic_alt == 1'b1) ? 7'(VIC_ALT) : 7'(VIC);
 
 packet_picker #(
 	.VIDEO_ID_CODE(VIC),
