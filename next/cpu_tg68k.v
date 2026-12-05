@@ -273,7 +273,7 @@ always @(*) begin
 		5'd0: pi_rom = 16'h9000;
 		5'd1: pi_rom = 16'h003C;
 		5'd2: pi_rom = 16'h000E;
-		5'd3: pi_rom = 16'h0000;
+		5'd3: pi_rom = 16'h002E;
 		5'd4: pi_rom = 16'h0000;
 		5'd5: pi_rom = 16'h0000;
 		5'd6: pi_rom = 16'h0000;

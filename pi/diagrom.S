@@ -9,7 +9,8 @@ start:
 	.byte	0x90, 0                  // da_Config: word wide, at configuration time; da_Flags
 	.short	end-start                // da_Size
 	.short	diag-start               // da_DiagPoint
-	.short	0, 0, 0, 0               // da_BootPoint, da_Name, reserved
+	.short	boot-start              // da_BootPoint: never called, but Kickstart copies nothing if it is 0
+	.short	0, 0, 0                 // da_Name, reserved
 diag:
 	.short	0x48E7, 0x60C0   //  movem.l %d1-%d2/%a0-%a1, -(%sp)
 	lea	(name-start+0x40,%a0), %a1
@@ -19,6 +20,7 @@ diag:
 	.short	0x74FB           //  moveq #-5, %d2 (the priority)
 	.short	0x4EAE, 0xFD96   //  jsr -618(%a6): AddMemList(size, attributes, priority, base, name)
 	.short	0x4CDF, 0x0306   //  movem.l (%sp)+, %d1-%d2/%a0-%a1
+boot:
 	.short	0x7001           //  moveq #1, %d0: done
 	rts
 name:
