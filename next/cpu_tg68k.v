@@ -207,14 +207,15 @@ localparam CB = 10;
 (* ram_style = "distributed" *) reg [32:0] cmem [0:(1 << CB) - 1];   // {held, Zorro III Pi board, A25:A11, word}
 wire   [15:0] c_tag = {sel_piram & pi_is_z3, cpu_addr[25:11]};       // A25:A24 are 0 everywhere else
 reg  [CB-1:0] c_clr = 0;
-wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | pisel;
+wire          pirom = sel_piram & pi_is_z3 & (cpu_addr[25:6] == 20'd1);   // the 64 MB board's ROM: not held here
+wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | (pisel & ~pirom);
 wire [CB-1:0] c_a   = reset_n ? cpu_addr[CB:1] : c_clr;
 wire   [32:0] c_q   = cmem[c_a];
 // answers only in 68020 turbo (dcache_d); it is kept up to date in every mode
 wire          c_hit = reset_n & dcache_d & c_sel & wr & c_q[32] & (c_q[31:16] == c_tag);
 // kept when it comes back from the SRAM or the Pi
 wire          c_fill_ram = ram_busy & (ram_ack_t == ram_req_t) & c_sel & ~pisel & wr;
-wire          c_fill_pi  = pi_busy  & (pi_ack_t  == pi_req_t)  & pisel & wr;
+wire          c_fill_pi  = pi_busy  & (pi_ack_t  == pi_req_t)  & pisel & ~pirom & wr;
 wire          c_wr       = c_sel & ~wr;
 // a write of a whole word is kept; a write of one byte changes that byte of a word that is held
 wire          c_keep     = (~uds_in & ~lds_in) | (c_q[32] & (c_q[31:16] == c_tag));
@@ -259,6 +260,51 @@ end
 // ------------------------------------------------------------------ Pi memory path
 reg [15:0] pidat;
 
+// The 64 MB board's ROM: thirty words at $40 of the board (pi/diagrom.S),
+// read in place of the Pi's.  Kickstart would put a Zorro III memory board
+// in front of the 1 MB fast RAM, and programs would run from the slow Pi
+// memory.  So the board does not ask to be added to the free memory; its
+// ROM is run when the board is configured and adds the memory itself, from
+// 64 KB up, at priority -5: after the fast RAM and before chip RAM.
+reg  [15:0] pi_rom;
+always @(*) begin
+	pi_rom = 16'h0000;
+	case (pi_addr[5:1])
+		5'd0: pi_rom = 16'h9000;
+		5'd1: pi_rom = 16'h003C;
+		5'd2: pi_rom = 16'h000E;
+		5'd3: pi_rom = 16'h0000;
+		5'd4: pi_rom = 16'h0000;
+		5'd5: pi_rom = 16'h0000;
+		5'd6: pi_rom = 16'h0000;
+		5'd7: pi_rom = 16'h48E7;
+		5'd8: pi_rom = 16'h60C0;
+		5'd9: pi_rom = 16'h43E8;
+		5'd10: pi_rom = 16'h0072;
+		5'd11: pi_rom = 16'hD1FC;
+		5'd12: pi_rom = 16'h0001;
+		5'd13: pi_rom = 16'h0000;
+		5'd14: pi_rom = 16'h203C;
+		5'd15: pi_rom = 16'h03FF;
+		5'd16: pi_rom = 16'h0000;
+		5'd17: pi_rom = 16'h7205;
+		5'd18: pi_rom = 16'h74FB;
+		5'd19: pi_rom = 16'h4EAE;
+		5'd20: pi_rom = 16'hFD96;
+		5'd21: pi_rom = 16'h4CDF;
+		5'd22: pi_rom = 16'h0306;
+		5'd23: pi_rom = 16'h7001;
+		5'd24: pi_rom = 16'h4E75;
+		5'd25: pi_rom = 16'h5069;
+		5'd26: pi_rom = 16'h206D;
+		5'd27: pi_rom = 16'h656D;
+		5'd28: pi_rom = 16'h6F72;
+		5'd29: pi_rom = 16'h7900;
+		default: ;
+	endcase
+end
+wire [15:0] pi_rd = (pi_is_z3 && pi_addr[25:6] == 20'd1) ? pi_rom : pi_rdata;
+
 always @(posedge clk) begin
 	piready <= 0;
 	if (~reset_n) pi_busy <= 0;
@@ -277,7 +323,7 @@ always @(posedge clk) begin
 	else if (pi_ack_t == pi_req_t) begin
 		pi_busy <= 0;
 		piready <= 1;
-		pidat   <= pi_rdata;
+		pidat   <= pi_rd;
 	end
 end
 
@@ -294,7 +340,7 @@ wire       card_z3 = card_pi & pi_z3;
 always @(*) begin
 	autocfg_data = 4'b1111;
 	case (chip_addr[6:1])
-		6'h00: autocfg_data = card_z3 ? 4'b1010 : 4'b1110;   // Zorro III or II, add to free memory, no ROM
+		6'h00: autocfg_data = card_z3 ? 4'b1001 : 4'b1110;   // Zorro III with a ROM, not added to free memory (the ROM does it); or Zorro II, added, no ROM
 		6'h01: autocfg_data = card_z3 ? 4'b0010 : card_pi ? 4'b0111 : 4'b0101;   // 64 MB (extended size) : 4 MB : 1 MB
 		6'h03: autocfg_data = card_z3 ? 4'b1101 : card_pi ? 4'b1110 : 4'b1111;   // product 2 : 1 : 0 (inverted from here on)
 		6'h04: autocfg_data = card_z3 ? 4'b0000 : 4'b1111;                       // Zorro III: memory, no shut-up, extended size
@@ -303,6 +349,7 @@ always @(*) begin
 		6'h0A: autocfg_data = 4'b0110;
 		6'h0B: autocfg_data = 4'b0011;
 		6'h13: autocfg_data = 4'b1110;                       // serial 1
+		6'h16: autocfg_data = card_z3 ? 4'b1011 : 4'b1111;   // the ROM is at $0040 of the board
 		default: ;
 	endcase
 end

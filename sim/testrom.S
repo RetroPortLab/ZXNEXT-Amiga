@@ -68,8 +68,8 @@ check:	move.l	(%a0)+, %d2
 	move.w	#0, (%a1)
 	move.w	(%a3), %d0
 	and.w	#0xF000, %d0
-	move.w	#0xA000, %d1
-	cmp.w	%d1, %d0                // Zorro III memory board?
+	move.w	#0x9000, %d1
+	cmp.w	%d1, %d0                // Zorro III board with a ROM (which adds its memory)?
 	bne	piz2
 	move.w	2(%a3), %d0
 	and.w	#0x7000, %d0
@@ -110,9 +110,19 @@ pir:	move.l	%d2, %d0
 	move.l	%d0, %a3
 	add.w	#1, %d6
 	move.w	(%a3), %d1
-	cmp.w	%d1, %d6
+	move.l	#0x40, %d0              // the 64 MB board has its ROM there
+	cmp.l	%d0, %d2
+	bne	pirc
+	move.l	#0x4000000, %d0
+	cmp.l	%d0, %d3
+	bne	pirc
+	move.w	#0x9000, %d0
+	cmp.w	%d0, %d1
 	bne	pifail
-	add.l	%d2, %d2
+	bra	pirn
+pirc:	cmp.w	%d1, %d6
+	bne	pifail
+pirn:	add.l	%d2, %d2
 	cmp.l	%d3, %d2
 	bne	pir
 	move.w	(%a0), %d0
@@ -211,6 +221,48 @@ piqr:	sub.w	#0x0303, %d6
 	bne	pifail
 	sub.w	#1, %d2
 	bne	piqr
+	// the 64 MB board's ROM, run as Kickstart runs it: %a0 the board, %a6 an
+	// ExecBase whose AddMemList (-618) notes what it is given
+	move.l	#0x4000000, %d0
+	cmp.l	%d0, %d3
+	bne	pinr
+	lea	0x2D96, %a4
+	move.l	#0x21C00120, (%a4)+     // move.l %d0, $120
+	move.l	#0x21C80124, (%a4)+     // move.l %a0, $124
+	move.l	#0x31C20128, (%a4)+     // move.w %d2, $128
+	move.w	#0x4E75, (%a4)+         // rts
+	lea	0x3000, %a6
+	move.l	%d7, %a0
+	move.l	%d7, %d0
+	add.l	#0x4E, %d0
+	move.l	%d0, %a3
+	jsr	(%a3)
+	move.l	#1, %d1
+	cmp.l	%d1, %d0                // it says it worked
+	bne	pifail
+	move.l	0x120, %d0
+	move.l	#0x03FF0000, %d1        // the size: 64 MB less the 64 KB the ROM is in
+	cmp.l	%d1, %d0
+	bne	pifail
+	move.l	0x124, %d0
+	move.l	%d7, %d1
+	add.l	#0x10000, %d1
+	cmp.l	%d1, %d0                // from 64 KB up
+	bne	pifail
+	move.w	0x128, %d0
+	move.w	#0xFFFB, %d1            // priority -5
+	cmp.w	%d1, %d0
+	bne	pifail
+	move.l	%a0, %d0
+	move.l	%d7, %d1
+	cmp.l	%d1, %d0                // and it kept the registers
+	bne	pifail
+	lea	0x114, %a4
+	move.l	%a1, %d0
+	move.l	%a4, %d1
+	cmp.l	%d1, %d0
+	bne	pifail
+pinr:
 	// code run from the Pi memory with its data there too (both streams,
 	// writes between the reads): the same routine from ROM gives the answer
 	lea	pisub(%pc), %a4

@@ -1,18 +1,26 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.39.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.40.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.39; a release zip may be a version or two behind it).
+(the source here is 0.12.40; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.40:** the 64 MB Pi board no longer slows programs down (AGA core, `+64M Pi`).
+Kickstart puts a Zorro III memory board in front of the 1 MB fast RAM, so programs loaded
+into the slow Pi memory. The board now has a small ROM of its own, which Kickstart runs
+when it configures the board: it adds the memory at priority -5, after the fast RAM and
+before chip RAM. Programs run from the 1 MB fast RAM as with `+4M Pi`, and the 64 MB
+takes what does not fit. The first 64 KB of the board hold the ROM, so the Amiga sees
+1 MB + 63.9 MB of fast RAM.
 
 **New in 0.12.39:** a little more speed for the 68020's cache and the Pi link (AGA core).
 - The cache keeps a word through a write of one of its bytes (it dropped the word before,
@@ -583,8 +591,8 @@ fast RAM, or 4 MB (the menu's Extra RAM line chooses; always 4 MB as 68000 or 68
   (the Pi sends them on ahead), and writes wait in a queue while the CPU carries on.
 - **4 MB or 64 MB.** As the 4 MB board (`+4M Pi`, the default) AmigaOS uses the 1 MB
   board first, so the Pi memory mostly holds what needs space rather than speed (WHDLoad's
-  copy of the game's memory, for example). As the 64 MB board (`+64M Pi`) AmigaOS uses
-  the Pi memory first, and programs that load into it run several times slower.
+  copy of the game's memory, for example). The 64 MB board (`+64M Pi`) has a ROM that adds
+  its memory at priority -5, so there too the 1 MB board is used first.
 - **After the Amiga:** the program keeps running on the Pi until the Next is switched
   off, and it takes over the pins of AlpineNext's SPI link (GPIO 7-11) and of NextPi's audio. Switch the Next off and on again before
   using NextPi features (TZX loading, SID music) in the Spectrum core.
