@@ -1,18 +1,28 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.36.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.37.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.36; a release zip may be a version or two behind it).
+(the source here is 0.12.37; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.37:** a choice of Pi board, and Pi writes that do not hold the CPU up (AGA core).
+- The menu's **Extra RAM** line now offers each setting twice when the Pi program has
+  64 MB and the CPU is a 68020: `+4M Pi` and `+64M Pi`. Kickstart uses the 64 MB board
+  (Zorro III) *before* the 1 MB fast RAM, so with it programs load into the slow Pi memory;
+  it uses the 4 MB board (Zorro II) *after* the 1 MB, so programs run from the fast RAM
+  and the Pi memory takes what does not fit. `+4M Pi` is the default: choose `+64M Pi`
+  for what needs the room. The setting is kept (`pi64m` in the config file).
+- A write to Pi memory goes into a queue of sixteen and the CPU carries on; the Pi link
+  works through the queue behind it. Reads see every write before them.
 
 **New in 0.12.36:** 64 MB of Pi memory (AGA core, 68020 or 68020 turbo). The Pi board is
 now a 64 MB Zorro III board, which Kickstart puts at $40000000, with the 1 MB fast RAM
@@ -285,7 +295,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | Kickstart | Pick a Kickstart by hand |
 | Chipset | OCS, ECS, AGA, CD32 (AGA and CD32 on the AGA core only) |
 | Chip RAM | 512K, 1M, 1.5M, 2M |
-| Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). `+64M Pi` (or `+4M Pi`) is added while the [Pi memory](#pi-memory) board is running; select the line to see the Pi's state at the bottom |
+| Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). while the [Pi memory](#pi-memory) board is running, `+4M Pi` is added, and with a 68020 each setting comes a second time with `+64M Pi`; select the line to see the Pi's state at the bottom |
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo (turbo: chip RAM data on the fast path, and the cache) |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
 | Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), buttons as keys |
@@ -495,7 +505,7 @@ are on until the menu software starts, then follow the **Status boxes** video op
 ## Limits and coming soon
 
 - **CPU:** the AGA core's 68020 isn't cycle exact; use the A500 core for timing-sensitive demos and games.
-- **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core). With the Pi, the AGA core adds 64 MB of (slower) fast RAM.
+- **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core). With the Pi, the AGA core adds 4 MB or 64 MB of (slower) fast RAM.
 - **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Euro72) are sent at their own timing on HDMI and VGA, which the monitor must accept.
 - **CD images:** CHD isn't supported directly; convert to `.cue`/`.bin`.
 - **Archives:** `.lha` files must be unpacked onto a hard disk image on a PC.
@@ -542,19 +552,21 @@ copy `fw/build/fw.hex` to `fw/fw.hex`.
 ## Pi memory
 
 On the AGA core, a Next with the Raspberry Pi Zero accelerator fitted gets 64 MB more
-fast RAM (4 MB as 68000 or 68010), kept in the Pi's own memory:
+fast RAM, or 4 MB (the menu's Extra RAM line chooses; always 4 MB as 68000 or 68010), kept in the Pi's own memory:
 
 - **Nothing to set up.** With AlpineNext or NextPi on the Pi's card (as the Next ships),
   the core starts a small program on the Pi each time it boots: it logs in on the Pi's
   serial console (AlpineNext's default root / nextpi) and types the program in (base64),
   into `/ram` or `/tmp`. A changed root password stops this. This takes about a second. The Amiga
-  then sees a second board after the 1 MB one: 64 MB, Zorro III, at $40000000 (as 68000
-  or 68010: 4 MB, Zorro II, at $600000).
+  then sees a second board after the 1 MB one: 4 MB, Zorro II, at $600000, or with
+  `+64M Pi` 64 MB, Zorro III, at $40000000.
 - **Slower than the other RAM.** Each access goes over the Pi's GPIO pins and waits for
   the Pi, many times slower than the 1 MB board; words read one after another are faster
-  (the Pi sends them on ahead). AmigaOS uses the 1 MB board
-  first, so the Pi memory mostly holds what needs space rather than speed (WHDLoad's
-  copy of the game's memory, for example).
+  (the Pi sends them on ahead), and writes wait in a queue while the CPU carries on.
+- **4 MB or 64 MB.** As the 4 MB board (`+4M Pi`, the default) AmigaOS uses the 1 MB
+  board first, so the Pi memory mostly holds what needs space rather than speed (WHDLoad's
+  copy of the game's memory, for example). As the 64 MB board (`+64M Pi`) AmigaOS uses
+  the Pi memory first, and programs that load into it run several times slower.
 - **After the Amiga:** the program keeps running on the Pi until the Next is switched
   off, and it takes over the pins of AlpineNext's SPI link (GPIO 7-11) and of NextPi's audio. Switch the Next off and on again before
   using NextPi features (TZX loading, SID music) in the Spectrum core.

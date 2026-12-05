@@ -127,7 +127,7 @@ wire [15:0] hak_din, hak_dout, cdda_din;
 wire  [6:0] hak_status;
 wire [15:0] cdda_l, cdda_r;
 
-wire        soc_uart_tx, pi_uart, pi_enable;     // control CPU UART, and whether it goes to the Pi
+wire        soc_uart_tx, pi_uart, pi_enable, pi_want64;     // control CPU UART, and whether it goes to the Pi
 
 `ifdef AMIGA_AGA
 localparam AGA_BUILD = 1'b1;
@@ -146,7 +146,7 @@ cpu_tg68k cpu
 	.cachecfg   (cachecfg),
 	.fastram_en (|{memcfg[6], memcfg[5:4]}),
 	.pi_present (pi_present),
-	.pi_big     (pi_big),
+	.pi_big     (pi_big & pi_want64),
 	.pi_req_t   (pi_req_t),
 	.pi_ack_t   (pi_ack_t),
 	.pi_addr    (pi_addr),
@@ -587,6 +587,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.uart_tx        (soc_uart_tx),
 	.pi_uart        (pi_uart),
 	.pi_enable      (pi_enable),
+	.pi_want64      (pi_want64),
 	.pi_status      ({pi_big, pi_present, pi_txd_s[1]}),
 	.fdd_led        (fdd_led),
 	.aga_build      (AGA_BUILD),

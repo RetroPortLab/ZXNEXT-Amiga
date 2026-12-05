@@ -36,6 +36,13 @@
 // somewhere else, first ends the streams (one step), then goes as above; a
 // write to a word that is held here drops it.
 //
+// Writes wait in a queue of sixteen: the CPU carries on as soon as its write
+// is in the queue, and the steps follow behind it.  A read that needs the
+// pins waits until the queue is empty, so it sees every write before it; a
+// read of a word held here does not wait (a write drops the held word of its
+// address when it enters the queue, and a word of that address that is on
+// its way from the Pi at that moment is not kept).
+//
 // Pages.  The pins carry 21 address bits: 4 MB.  A program with more memory
 // (64 MB: 25 bits) keeps the upper bits as a page, set by an address step
 // (command 0) with the page number on the address pins and then a step with
@@ -130,7 +137,7 @@ localparam S_IDLE = 4'd0, S_ADDR = 4'd1, S_WDATA = 4'd2, S_RLATCH = 4'd3,
 reg  [3:0] st = S_IDLE, st_next = S_IDLE;
 reg  [3:0] setup = 0;
 reg [25:0] tmo = 0;                  // 2^26 / 28.375 MHz = 2.4 s
-reg        cpu_op = 0;               // the steps in hand are the CPU's access
+reg        cpu_op = 0;               // the steps in hand are a read the CPU waits for
 reg        is_read = 0;
 reg [15:0] wd = 0;
 reg [25:1] a_q = 0;
@@ -148,6 +155,20 @@ reg [25:1] ba0 = 0, ba1 = 0;         // its address
 reg [15:0] bd0 = 0, bd1 = 0;
 
 wire pend = (req_t != ack_t);
+
+// write queue: {command, address, data}
+localparam WB = 4;
+(* ram_style = "distributed" *) reg [42:0] wq [0:(1 << WB) - 1];
+reg  [WB:0] wq_w = 0, wq_r = 0;
+wire        wq_empty = (wq_w == wq_r);
+wire        wq_full  = (wq_w[WB-1:0] == wq_r[WB-1:0]) && (wq_w[WB] != wq_r[WB]);
+wire [42:0] wq_q     = wq[wq_r[WB-1:0]];
+wire        w_take   = on && !(&tmo) && pend && we && !wq_full;
+always @(posedge clk) if (w_take) wq[wq_w[WB-1:0]] <= {~u_n, ~l_n, addr, wdata};
+
+reg         pf_fly = 0;              // a word of stream 'cur' is on its way
+reg         drop = 0;                // and its address has been written since: not kept
+wire        w_pf   = w_take && (cur ? ptr1 : ptr0) == addr;
 wire hit0 = bv[0] && ba0 == addr, hit1 = bv[1] && ba1 == addr;
 wire idle = (st == S_IDLE) || (st == S_STRM);
 
@@ -185,6 +206,9 @@ task stop;
 		page_q  <= 0;
 		st      <= S_IDLE;
 		cpu_op  <= 0;
+		wq_r    <= wq_w;                 // writes still waiting are lost with the link
+		pf_fly  <= 0;
+		drop    <= 0;
 		strm_on <= 0;
 		pv      <= 0;
 		bv      <= 0;
@@ -219,28 +243,36 @@ always @(posedge clk) begin
 		end
 		else case (st)
 		S_IDLE, S_STRM: begin
-			if (pend && !cpu_op && (we || !(hit0 | hit1))) begin
-				// an access that needs the pins
-				cpu_op  <= 1;
-				is_read <= ~we;
-				wd      <= wdata;
-				a_q     <= addr;
-				cmd_q   <= we ? {~u_n, ~l_n} : 2'b00;
-				cur     <= ~fetch;
-				if (we) begin                  // a held word that is being written is no longer right
-					if (hit0) bv[0] <= 0;
-					if (hit1) bv[1] <= 0;
-				end
+			if (!wq_empty) begin
+				// the oldest write in the queue
+				is_read <= 0;
+				wd      <= wq_q[15:0];
+				a_q     <= wq_q[40:16];
+				cmd_q   <= wq_q[42:41];
+				wq_r    <= wq_r + 1'd1;
 				if (strm_on) begin
 					cmd_o <= 2'b00;            // end the streams: the Pi lets go of AD
 					step(S_REL);
 				end
-				else go(addr, we ? {~u_n, ~l_n} : 2'b00);
+				else go(wq_q[40:16], wq_q[42:41]);
+			end
+			else if (pend && !cpu_op && !we && !(hit0 | hit1)) begin
+				// a read that needs the pins
+				cpu_op  <= 1;
+				is_read <= 1;
+				a_q     <= addr;
+				cmd_q   <= 2'b00;
+				cur     <= ~fetch;
+				if (strm_on) begin
+					cmd_o <= 2'b00;
+					step(S_REL);
+				end
+				else go(addr, 2'b00);
 			end
 			else if (st == S_STRM && !pend) begin
 				// nothing to do: fetch the next word of a stream whose word has been taken
-				if (pv[0] && !bv[0])      begin cur <= 0; cmd_o <= 2'd1; step(S_PF); end
-				else if (pv[1] && !bv[1]) begin cur <= 1; cmd_o <= 2'd2; step(S_PF); end
+				if (pv[0] && !bv[0])      begin cur <= 0; cmd_o <= 2'd1; pf_fly <= 1; drop <= 0; step(S_PF); end
+				else if (pv[1] && !bv[1]) begin cur <= 1; cmd_o <= 2'd2; pf_fly <= 1; drop <= 0; step(S_PF); end
 			end
 		end
 		S_SETUP: begin
@@ -276,9 +308,7 @@ always @(posedge clk) begin
 			end
 		end
 		S_WDATA: if (acked) begin
-			ack_t  <= req_t;
-			cpu_op <= 0;
-			st     <= S_IDLE;
+			st     <= S_IDLE;              // the CPU went on when the write entered the queue
 		end
 		S_RDATA: if (acked) begin
 			// the Pi turns its AD pins on only just before ACK (the last of
@@ -313,13 +343,24 @@ always @(posedge clk) begin
 		S_PLATCH: begin
 			if (setup != 0) setup <= setup - 1'd1;
 			else begin
-				if (cur) begin bd1 <= ad_s2; ba1 <= ptr1; ptr1 <= ptr1 + 1'd1; bv[1] <= 1; end
-				else     begin bd0 <= ad_s2; ba0 <= ptr0; ptr0 <= ptr0 + 1'd1; bv[0] <= 1; end
-				st <= S_STRM;
+				if (cur) begin bd1 <= ad_s2; ba1 <= ptr1; ptr1 <= ptr1 + 1'd1; bv[1] <= ~(drop | w_pf); end
+				else     begin bd0 <= ad_s2; ba0 <= ptr0; ptr0 <= ptr0 + 1'd1; bv[0] <= ~(drop | w_pf); end
+				pf_fly <= 0;
+				drop   <= 0;
+				st     <= S_STRM;
 			end
 		end
 		default: st <= S_IDLE;
 		endcase
+
+		// a write enters the queue: the CPU carries on
+		if (w_take) begin
+			wq_w  <= wq_w + 1'd1;
+			ack_t <= req_t;
+			if (hit0) bv[0] <= 0;              // a held word that is being written is no longer right
+			if (hit1) bv[1] <= 0;
+			if (pf_fly && w_pf) drop <= 1;     // nor is one of that address on its way
+		end
 	end
 end
 

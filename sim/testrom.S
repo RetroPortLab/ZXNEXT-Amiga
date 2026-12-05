@@ -172,6 +172,45 @@ piwt:	sub.w	#1, %d2
 	move.w	#0x9902, %d1
 	cmp.w	%d1, %d0
 	bne	pifail
+	// writes wait in a queue behind the CPU.  A word that is fetched ahead and
+	// written while it is on its way must not be kept, whatever the timing
+	move.w	#24, %d5
+piq:	move.l	%d7, %d0
+	add.l	#0x140000, %d0
+	move.l	%d0, %a3
+	move.w	%d5, (%a3)
+	move.w	#0, 2(%a3)
+	move.w	(%a3)+, %d0             // the word after this one is fetched ahead
+	move.w	%d5, %d2
+piqd:	sub.w	#1, %d2
+	bne	piqd
+	move.w	%d5, %d6
+	add.w	#0x5100, %d6
+	move.w	%d6, (%a3)
+	move.w	(%a3), %d0
+	move.w	%d6, %d1
+	cmp.w	%d1, %d0
+	bne	pifail
+	sub.w	#1, %d5
+	bne	piq
+	// more writes in a row than the queue holds, read back last first
+	move.l	%d7, %d0
+	add.l	#0x148000, %d0
+	move.l	%d0, %a3
+	move.w	#40, %d2
+	move.w	#0x6000, %d6
+piqw:	move.w	%d6, (%a3)+
+	add.w	#0x0303, %d6
+	sub.w	#1, %d2
+	bne	piqw
+	move.w	#40, %d2
+piqr:	sub.w	#0x0303, %d6
+	move.w	-(%a3), %d0
+	move.w	%d6, %d1
+	cmp.w	%d1, %d0
+	bne	pifail
+	sub.w	#1, %d2
+	bne	piqr
 	// code run from the Pi memory with its data there too (both streams,
 	// writes between the reads): the same routine from ROM gives the answer
 	lea	pisub(%pc), %a4

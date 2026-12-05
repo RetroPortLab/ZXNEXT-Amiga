@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.36"
+#define VERSION "AmigaNext 0.12.37"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -65,6 +65,9 @@ static uint8_t vga_mode = 0;
 static int8_t  next_rgb = -1;    // the Next's own setting: 1 RGB/SCART, 0 VGA/HDMI, -1 unknown
 static uint8_t hdmi_audio = 1;
 static uint8_t stereo_mix;           // 0 none, 1 25 %, 2 50 %, 3 mono (audio_filter.v)
+static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
+static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
+static void pi_ctrl(uint8_t v) { pi_ctl = v; PI_CTRL = v | (pi64 ? 4 : 0); }
 static const char *const mix_names[] = { "off", "25%", "50%", "mono" };
 static uint8_t scanlines;            // 0 off, 1 25 %, 2 50 %, 3 75 %
 static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 720 of HDMI
@@ -120,6 +123,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "chipram=%u\n", chipram);              f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "extram=%u\n", extram);                f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "cpu=%u\n", cputype);                  f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "pi64m=%u\n", pi64);                   f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmi_audio=%u\n", hdmi_audio);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "joyswap=%u\n", joyswap);              f_write(&f, line, strlen(line), &n);
@@ -170,6 +174,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "chipram")) chipram = atoi_(v) & 3;
 			else if (!strcmp(l, "extram")) extram = atoi_(v) & 3;
 			else if (!strcmp(l, "cpu")) cputype = atoi_(v) & 3;
+			else if (!strcmp(l, "pi64m")) pi64 = atoi_(v) & 1;
 			else if (!strcmp(l, "hdmi_audio")) hdmi_audio = v[0] != '0';
 			else if (!strcmp(l, "stereo_mix")) stereo_mix = atoi_(v) & 3;
 			else if (!strcmp(l, "joyswap")) joyswap = v[0] == '1';
@@ -382,6 +387,7 @@ static void apply_config(int reload_kick)
 	spi_uio_cmd8(UIO_MM2_MEM, chipram | extram_bits[extram]);
 	spi_uio_cmd8(UIO_MM2_CPU, aga_build ? cpu_bits[cputype] : 0x00);
 	spi_uio_cmd8(UIO_MM2_CHIP, chipset);
+	pi_ctrl(pi_ctl);                           // which Pi board the Amiga finds when it starts
 	spi_uio_cmd8(UIO_MM2_FLP, (1 << 2) | 0);   // 2 drives, normal speed
 
 	if (reload_kick) {
@@ -413,19 +419,21 @@ static void pi_puts(const char *s)
 	while (*s) { while (UART & 1) ; UART = (uint8_t)*s++; }
 }
 
-// the Pi board is 64 MB (Zorro III): its program has that much and the CPU is a 68020
-static int pi_64m(void) { return (PI_CTRL & 4) && cputype >= 2; }
+// the Pi board is 64 MB (Zorro III): its program has that much, the CPU is a 68020
+// and the menu asks for it.  Otherwise it is the 4 MB board (Zorro II), which
+// Kickstart uses after the 1 MB board, not before it.
+static int pi_64m(void) { return (PI_CTRL & 4) && cputype >= 2 && pi64; }
 
 static uint8_t pi_state;                // for the menu: 0 no Pi console found, 1 the program did not start, 2 it started
 
 static void pi_start(void)
 {
-	PI_CTRL = 0;                               // bridge off while the program is (re)started
+	pi_ctrl(0);                                // bridge off while the program is (re)started
 	pi_state = 0;
 	if (!(PI_CTRL & 1)) { printf_("pi: no Pi serial console\n"); return; }
 	printf_("pi: starting the memory program through the Pi's console\n");
 	while (UART & 1) ;
-	PI_CTRL = 1;                               // from here the UART types into the Pi
+	pi_ctrl(1);                                // from here the UART types into the Pi
 	pi_puts("\x03\r");                         // Ctrl-C, in case something is running
 	delay_ms(300);
 	// AlpineNext asks for a login (root / nextpi); at a shell prompt (NextPi,
@@ -444,15 +452,15 @@ static void pi_start(void)
 	for (int i = 0; pi_prog_b64[i]; i++) { pi_puts(pi_prog_b64[i]); pi_puts("\r"); delay_ms(5); }
 	pi_puts("ANPI\r");
 	while (UART & 1) ;
-	PI_CTRL = 3;                               // the bridge may arm when the program announces itself
+	pi_ctrl(3);                                // the bridge may arm when the program announces itself
 	pi_puts("chmod 755 $D/anpiram && $D/anpiram\r");
 	while (UART & 1) ;
-	PI_CTRL = 2;
+	pi_ctrl(2);
 	uint32_t t0 = MS_TIMER;
 	while (!(PI_CTRL & 2) && MS_TIMER - t0 < 3000) ;
-	if (!(PI_CTRL & 2)) PI_CTRL = 0;
+	if (!(PI_CTRL & 2)) pi_ctrl(0);
 	pi_state = (PI_CTRL & 2) ? 2 : 1;
-	printf_("pi: memory program %s\n", (PI_CTRL & 4) ? "running: 64 MB" : (PI_CTRL & 2) ? "running: 4 MB" : "did not start");
+	printf_("pi: memory program %s\n", pi_64m() ? "running: 64 MB" : (PI_CTRL & 2) ? "running: 4 MB" : "did not start");
 }
 
 static void amiga_reset(void)
@@ -476,7 +484,7 @@ static void set_cd(const char *path)
 // on the usual variables: the draft is swapped in around it.
 static struct {
 	int     machine;
-	uint8_t chipset, chipram, extram, cputype;
+	uint8_t chipset, chipram, extram, cputype, pi64;
 	char    kick[PATH_LEN];
 	uint8_t cd32;
 	char    cd32_kick[PATH_LEN];
@@ -503,6 +511,7 @@ static int draft_xfer(int mode)
 	diff |= dx(&chipram, &draft.chipram, 1, mode);
 	diff |= dx(&extram,  &draft.extram,  1, mode);
 	diff |= dx(&cputype, &draft.cputype, 1, mode);
+	diff |= dx(&pi64, &draft.pi64, 1, mode);
 	diff |= dx(kick_path, draft.kick, PATH_LEN, mode);
 	diff |= dx(&cd32, &draft.cd32, 1, mode);
 	diff |= dx(cd32_kick, draft.cd32_kick, PATH_LEN, mode);
@@ -753,7 +762,7 @@ static void draw_menu(void)
 		else if (menu_sel <= MI_HD1) draw_footer(live_cd32 && menu_sel == MI_DF1 ? "Enter choose CD   Del eject" : "Enter choose   Del eject", 0);
 		else if (menu_sel == MI_EXTRAM && aga_build && !pending) {
 			// the Pi memory board's state, on the line it belongs to
-			if (PI_CTRL & 2)        draw_footer(pi_64m() ? "Pi memory: running, 64 MB" : "Pi memory: running, 4 MB", 0);
+			if (PI_CTRL & 2)        draw_footer(pi_64m() ? "Pi memory: running, 64 MB" : (PI_CTRL & 4) && cputype >= 2 ? "Pi memory: 4 MB (64 MB: \x1f)" : "Pi memory: running, 4 MB", 0);
 			else if (pi_state == 2) draw_footer("Pi memory: stopped", 1);
 			else if (pi_state == 1) draw_footer("Pi memory: did not start", 1);
 			else                    draw_footer("Pi memory: no Pi console found", 0);
@@ -923,7 +932,13 @@ static void menu_key(int k)
 				cfg_sanitise();
 				break; }
 			case MI_CHIPRAM: if (cd32) break; machine = -1; chipram = (chipram + 1) & 3; break;
-			case MI_EXTRAM:  if (cd32) break; machine = -1; extram = (extram + 1) % (aga_build ? 4 : 3); break;
+			case MI_EXTRAM:
+				if (cd32) break;
+				// with a Pi program that has 64 MB and a 68020, each setting comes
+				// twice: with the 4 MB Pi board, then with the 64 MB one
+				if (aga_build && (PI_CTRL & 4) && cputype >= 2 && !pi64) { pi64 = 1; break; }
+				pi64 = 0;
+				machine = -1; extram = (extram + 1) % (aga_build ? 4 : 3); break;
 			case MI_CPU:     if (aga_build) { machine = -1; cputype = (cputype + 1) & 3; } break;
 			case MI_OPTS: if (k == MK_ENTER || k == MK_RIGHT) { menu_mode = M_OPTS; menu_sel = 0; capture_item = -1; } break;
 			case MI_VIDEO: if (k == MK_ENTER || k == MK_RIGHT) { menu_mode = M_VIDEO; menu_sel = 0; } break;
