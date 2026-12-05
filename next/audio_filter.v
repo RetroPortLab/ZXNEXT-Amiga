@@ -16,7 +16,7 @@
 //   CD audio     CD32: Paula and the CD at half level each.
 //   stereo mix   none, 25 %, 50 % or mono (the menu's setting).
 // From there:
-//   jack         second-order sigma-delta at clk_sys, at 5/8 level.
+//   jack         second-order sigma-delta, seven levels as pulse widths, at 5/8 level.
 //   HDMI         three-stage CIC, down by 8 to 443 kHz, into a 256-sample
 //                memory.  For each 48 kHz sample a 224-tap low-pass filter
 //                (flat within 0.01 dB to 20 kHz, 74 dB down from 28 kHz) is
@@ -365,9 +365,15 @@ end
 
 endmodule
 
-// Second-order sigma-delta, one bit out (noise shaped twice: less of it is
-// left in the audio band than a first-order one leaves).  The input is taken
-// at 5/8: above about 3/4 a steady full-level signal overloads it.
+// The jack's DAC: a second-order sigma-delta with seven levels, sent as pulse
+// widths.  A symbol is eight clocks with the pin high for one to seven of
+// them; symbols alternate between the pulse at the start and the pulse at the
+// end, so two of them make one pulse: the pin rises once and falls once in
+// every sixteen clocks, whatever the sound.  (A stream of single bits has a
+// number of edges that follows the sound, and each edge of a real pin is a
+// little late or early: that turns the patterns of a quiet passage into
+// tones.)  Dither of half a step either way at the quantiser keeps the
+// patterns from repeating.  The input is taken at 5/8.
 module sigma_delta2
 (
 	input                clk,
@@ -375,15 +381,28 @@ module sigma_delta2
 	output reg           dout = 0
 );
 
+reg         [2:0] ph = 0;            // clock within the symbol
+reg               flip = 0;          // this symbol's pulse is at its end
+reg         [2:0] width = 3'd4;      // clocks high: 1 to 7
 reg  signed [19:0] e1 = 0, e2 = 0;
-wire signed [19:0] u = {{5{din[15]}}, din[15:1]} + {{7{din[15]}}, din[15:3]};
-wire signed [19:0] w = u + (e1 <<< 1) - e2;
-wire signed [19:0] v = w[19] ? -20'sd32768 : 20'sd32768;
+reg         [30:0] lfsr = 31'h2AAAAAAA;   // eight new bits of dither a symbol
+
+wire signed [19:0] u  = {{5{din[15]}}, din[15:1]} + {{7{din[15]}}, din[15:3]};
+wire signed [19:0] w  = u + (e1 <<< 1) - e2;
+wire signed [19:0] wd = w + {7'd0, lfsr[7:0], 5'd0};          // a step is 8192: rounds, with the dither
+wire signed  [6:0] qf = wd[19:13];
+wire signed  [2:0] q  = (qf > 7'sd3) ? 3'sd3 : (qf < -7'sd3) ? -3'sd3 : qf[2:0];
 
 always @(posedge clk) begin
-	dout <= ~w[19];
-	e2   <= e1;
-	e1   <= w - v;
+	lfsr <= {lfsr[29:0], lfsr[30] ^ lfsr[27]};
+	ph   <= ph + 1'd1;
+	if (ph == 3'd7) begin
+		width <= 3'd4 + q;
+		flip  <= ~flip;
+		e2    <= e1;
+		e1    <= w - {{4{q[2]}}, q, 13'd0};
+	end
+	dout <= flip ? ({1'b0, ph} >= 4'd8 - {1'b0, width}) : (ph < width);
 end
 
 endmodule
