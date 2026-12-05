@@ -527,7 +527,7 @@ static int handle_hdd(ide_config *ide)
 		ide_set_regs(ide);
 		break;
 	default:
-		return 1;
+		return 2;                                         // not a command a hard disk has: aborted, as a real drive does
 	}
 	return 0;
 }
@@ -556,7 +556,9 @@ static void ide_io(int num, int req)
 		ide_ev_t *ev = log_add(num, 4, ide);
 		uint8_t cmd0 = ide->regs.cmd; uint32_t lba0 = get_lba(ide);
 		int err = ide->drive[ide->regs.drv].present ? handle_hdd(ide) : 1;
-		if (ide->drive[ide->regs.drv].present) { stat_cmds++; if (err || ide->null) { stat_errs++; stat_cmd = cmd0; stat_lba = lba0; } }
+		// errors, for the menu: not the commands a hard disk does not have (0xA1, the probe
+		// for a CD-ROM drive, comes at every start of the system)
+		if (ide->drive[ide->regs.drv].present) { stat_cmds++; if (err == 1 || ide->null) { stat_errs++; stat_cmd = cmd0; stat_lba = lba0; } }
 		ev->res = err ? 1 : ide->null ? 2 : 0;
 		if (err) {
 			ide->regs.status = ATA_STATUS_RDY | ATA_STATUS_ERR | ATA_STATUS_IRQ;
