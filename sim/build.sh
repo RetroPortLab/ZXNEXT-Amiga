@@ -76,5 +76,5 @@ $VERILATOR --cc --exe --build -j 8 -O3 --top-module tb -Mdir $OBJ \
   --no-timing --no-assert $SIMDEFS --x-assign unique --x-initial unique \
   -I$ROOT/rtl/minimig -I$ROOT/rtl/fx68k \
   tb.sv $NEXT $CPU $ROOT/next/dpram.v \
-  $(ls $ROOT/rtl/minimig/*.v) main.cpp $(realpath $ROOT/pi/piram.c) -CFLAGS "-O2 -DHOSTTEST" -LDFLAGS -pthread -MAKEFLAGS CFG_CXXFLAGS_PCH_I=-include > build/verilator.log 2>&1 || { tail -30 build/verilator.log; exit 1; }
+  $(ls $ROOT/rtl/minimig/*.v) main.cpp $(realpath $ROOT/pi/piram.c) -CFLAGS "-O2 -DHOSTTEST $PI_CFLAGS" -LDFLAGS -pthread -MAKEFLAGS CFG_CXXFLAGS_PCH_I=-include > build/verilator.log 2>&1 || { tail -30 build/verilator.log; exit 1; }
 cd build && ./${OBJ#build/}/Vtb sd.img ${1:-7000} $RUNARG

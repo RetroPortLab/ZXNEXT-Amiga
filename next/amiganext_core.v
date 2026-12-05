@@ -153,6 +153,7 @@ cpu_tg68k cpu
 	.pi_u_n     (pi_u_n),
 	.pi_l_n     (pi_l_n),
 	.pi_wdata   (pi_wdata),
+	.pi_fetch   (pi_fetch),
 	.pi_rdata   (pi_rdata),
 	.bootrom    (bootrom),
 	.chip_addr  (cpu_addr),
@@ -185,7 +186,7 @@ cpu_tg68k cpu
 	.ak_dout    (ak_dout)
 );
 
-wire        pi_present, pi_req_t, pi_ack_t, pi_we, pi_u_n, pi_l_n;
+wire        pi_present, pi_req_t, pi_ack_t, pi_we, pi_u_n, pi_l_n, pi_fetch;
 wire [21:1] pi_addr;
 wire [15:0] pi_wdata, pi_rdata;
 wire [27:0] br_out, br_oe;
@@ -201,6 +202,7 @@ pi_bridge pi_bridge
 	.u_n     (pi_u_n),
 	.l_n     (pi_l_n),
 	.wdata   (pi_wdata),
+	.fetch   (pi_fetch),
 	.rdata   (pi_rdata),
 	.enable  (pi_enable),
 	.present (pi_present),

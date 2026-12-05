@@ -10,7 +10,11 @@
 //   (GPIO 14/15 stay the Pi's serial console)
 //
 // The FPGA moves REQ once per step; this program does the step and copies
-// REQ to ACK.
+// REQ to ACK.  A read's second step carries a stream number in the command
+// pins (1 or 2): the address becomes that stream's, and this program keeps
+// the AD pins and sends the stream's next word at each further step with
+// command 1 or 2, until a step with command 0.  (Command 0 in the second
+// step is a single read, as the first version of the link had.)
 //
 // Three builds of the same loop:
 //   PI_LINUX  a Linux program for NextPi.  The core's firmware types it into
@@ -29,6 +33,9 @@
 #define PIN_ACK    24
 #define PIN_READY  25
 #define RAM_WORDS  (2u * 1024 * 1024)          // 4 MB
+#ifndef PI_PULSES
+#define PI_PULSES  12                          // 8: announce as a program without read streams (for tests)
+#endif
 
 // AD bits 13:0 on GPIO 13:0, bits 15:14 on GPIO 27:26
 #define AD_PINS    (0x00003FFFu | (3u << 26))
@@ -87,6 +94,7 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define SYS_fork         2
 #define SYS_setsid       66
 #define SYS_setpriority  97
+#define SYS_mlockall      152
 #define SYS_mmap2        192
 #define O_RDWR_SYNC      (02 | 04010000)
 #define PROT_RW          3
@@ -119,6 +127,7 @@ static int platform_init(void)
 	}
 	sys6(SYS_setsid, 0, 0, 0, 0, 0, 0);
 	sys6(SYS_setpriority, 0 /* PRIO_PROCESS */, 0, -20, 0, 0, 0);
+	sys6(SYS_mlockall, 3 /* MCL_CURRENT | MCL_FUTURE */, 0, 0, 0, 0, 0);   // never wait for a page
 	return 1;
 }
 
@@ -184,6 +193,14 @@ static inline uint32_t wait_req(uint32_t req)
 	}
 }
 
+// put a word on the AD pins (they are outputs, or about to be)
+static inline void ad_put(uint32_t word)
+{
+	uint32_t d = ad_to_pins(word);
+	gpio_clr(~d & AD_PINS);
+	gpio_set(d);
+}
+
 int ENTRY(void)
 {
 	if (!platform_init()) return 0;
@@ -208,13 +225,16 @@ int ENTRY(void)
 	// start with ACK = REQ: nothing pending
 	uint32_t req = (gpio_lev() >> PIN_REQ) & 1;
 	ack(req);
-	// announce: eight pulses on READY, then high (the FPGA arms on these,
-	// not on the level, which the Pi's own system might drive)
-	for (int i = 0; i < 8; i++) {
+	// announce: twelve pulses on READY, then high (the FPGA arms on these,
+	// not on the level, which the Pi's own system might drive; twelve, not
+	// eight, says that this program knows read streams)
+	for (int i = 0; i < PI_PULSES; i++) {
 		gpio_set(1u << PIN_READY); pulse_delay();
 		gpio_clr(1u << PIN_READY); pulse_delay();
 	}
 	gpio_set(1u << PIN_READY);
+
+	uint32_t next[2] = { 0, 0 };                   // the two read streams' next addresses
 
 	for (;;) {
 		// step 1: address and command
@@ -227,14 +247,26 @@ int ENTRY(void)
 		// step 2: the data (write), or the FPGA has let go of AD (read)
 		wait_req(req); req ^= 1;
 		if (cmd == 0) {
-			uint32_t d = ad_to_pins(ram[a]);
-			gpio_clr(~d & AD_PINS);
-			gpio_set(d);
+			uint32_t c = (gpio_lev() >> 21) & 3;   // 0 single read, 1 or 2 the stream this address is for
+			if (c != 1 && c != 2) c = 0;
+			ad_put(ram[a]);
 			for (int r = 0; r < 3; r++) gpio_fsel(r, ad_w[r]);
 			(void)gpio_lev(); (void)gpio_lev();    // the pins rise before ACK says so
+			if (c) next[c - 1] = (a + 1) & (RAM_WORDS - 1);
 			ack(req);
-			// step 3: the FPGA has the data; let go of AD
-			wait_req(req); req ^= 1;
+			// further steps: the next word of a stream, until command 0
+			// (a single read: the one step that follows is the last)
+			for (;;) {
+				wait_req(req); req ^= 1;
+				uint32_t n = (gpio_lev() >> 21) & 3;
+				if (!c || (n != 1 && n != 2)) break;
+				uint32_t *p = &next[n - 1];
+				ad_put(ram[*p]);
+				*p = (*p + 1) & (RAM_WORDS - 1);
+				(void)gpio_lev(); (void)gpio_lev();
+				ack(req);
+			}
+			// the FPGA has what it wants; let go of AD
 			for (int r = 0; r < 3; r++) gpio_fsel(r, in_w[r]);
 			ack(req);
 		}

@@ -57,6 +57,7 @@ module cpu_tg68k
 	output reg        pi_u_n,
 	output reg        pi_l_n,
 	output reg [15:0] pi_wdata,
+	output reg        pi_fetch,     // a read: an instruction fetch, not data
 	input      [15:0] pi_rdata,
 
 	output reg [31:0] nmi_addr,
@@ -220,6 +221,7 @@ always @(posedge clk) begin
 			pi_u_n    <= uds_in;
 			pi_l_n    <= lds_in;
 			pi_wdata  <= cpu_dout;
+			pi_fetch  <= (cpustate == 2'b00);
 			pi_req_t  <= ~pi_req_t;
 			pi_busy   <= 1;
 		end

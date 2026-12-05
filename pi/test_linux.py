@@ -71,6 +71,17 @@ for i in range(300):
     else:
         ops.append(('r', random.choice(written + [random.randrange(0, 1 << 21)]), 0, None))
 ops += [('r', a, 0, None) for a in written]
+# read streams: ('s', address, stream 1 or 2, words) gives the address to a
+# stream and reads on from there; ('c', None, stream, words) reads on in a
+# stream without a new address; the streams end before any other access
+base = 0x40000
+for i in range(40): ops.append(('w', base + i, 3, 0x5000 + i * 0x0101))
+for i in range(40): ops.append(('w', 0x1FFFF0 + i & 0x1FFFFF, 3, 0x9000 + i))
+ops += [('s', base, 1, 5), ('c', None, 1, 3), ('s', 0x1FFFF0, 2, 4), ('c', None, 1, 2), ('c', None, 2, 20), ('c', None, 1, 6),
+        ('w', base + 20, 3, 0xABCD), ('s', base + 18, 2, 4), ('r', base + 20, 0, None), ('s', base + 30, 1, 1), ('c', None, 2, 1)]
+nextp = {1: 0, 2: 0}
+srem = 0
+sid = 0
 state = 'start'
 op_i = 0
 errors = 0
@@ -79,7 +90,7 @@ cur = None
 
 def fpga_step():
     """called on every GPIO read: act like pi_bridge.v"""
-    global state, req, fpga_out, fpga_oe, op_i, cur, errors, done, edges, last_ready
+    global state, req, fpga_out, fpga_oe, op_i, cur, errors, done, edges, last_ready, sid, srem
     l = levels()
     ack = (l >> 24) & 1
     ready = (l >> 25) & 1
@@ -95,6 +106,7 @@ def fpga_step():
         if op_i >= len(ops): state = 'end'; return
         cur = ops[op_i]; op_i += 1
         k, a, kind, d = cur
+        if k == 'c': raise SystemExit('test script: a stream continues after the streams ended')
         cmd = kind if k == 'w' else 0
         fpga_out = AD(a & 0xFFFF) | ((a >> 16) << 16) | (cmd << 21)
         fpga_oe = (0x3FFF | (3 << 26)) | (0xFF << 16)
@@ -106,10 +118,33 @@ def fpga_step():
             fpga_out = (fpga_out & ~(0x3FFF | (3 << 26))) | AD(d)
             req ^= 1; fpga_out = (fpga_out & ~(1 << 23)) | (req << 23)
             state = 'wdata'
+        elif k == 's':
+            fpga_oe &= ~(0x3FFF | (3 << 26))
+            sid = kind; srem = d; nextp[sid] = a
+            fpga_out = (fpga_out & ~(3 << 21)) | (sid << 21)
+            req ^= 1; fpga_out = (fpga_out & ~(1 << 23)) | (req << 23)
+            state = 'sdata'
         else:
             fpga_oe &= ~(0x3FFF | (3 << 26))
             req ^= 1; fpga_out = (fpga_out & ~(1 << 23)) | (req << 23)
             state = 'rdata'
+    elif state == 'sdata':
+        got = UNAD(l)
+        want = mem.get(nextp[sid], 0)
+        if got != want:
+            errors += 1
+            if errors < 5: print('stream %d read %06X: %04X, expected %04X' % (sid, nextp[sid] * 2, got, want))
+        nextp[sid] = (nextp[sid] + 1) & 0x1FFFFF
+        done += 1; srem -= 1
+        if srem == 0 and op_i < len(ops) and ops[op_i][0] == 'c':
+            _, _, sid, srem = ops[op_i]; op_i += 1
+        if srem > 0:
+            fpga_out = (fpga_out & ~(3 << 21)) | (sid << 21)
+            req ^= 1; fpga_out = (fpga_out & ~(1 << 23)) | (req << 23)
+        else:
+            fpga_out &= ~(3 << 21)                 # command 0: the streams end
+            req ^= 1; fpga_out = (fpga_out & ~(1 << 23)) | (req << 23)
+            state = 'rrel'
     elif state == 'wdata':
         k, a, kind, d = cur
         old = mem.get(a, 0)

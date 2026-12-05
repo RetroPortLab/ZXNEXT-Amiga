@@ -114,8 +114,72 @@ pir:	move.l	%d2, %d0
 	move.l	#0x136677DF, %d1
 	cmp.l	%d1, %d0
 	bne	pifail
+	// read streams: 64 words in a row, written then read back
+	lea	0x700000, %a3
+	move.w	#64, %d2
+	move.w	#0x4000, %d6
+pisw:	move.w	%d6, (%a3)+
+	add.w	#0x0101, %d6
+	sub.w	#1, %d2
+	bne	pisw
+	lea	0x700000, %a3
+	move.w	#64, %d2
+	move.w	#0x4000, %d6
+pisr:	move.w	(%a3)+, %d0
+	move.w	%d6, %d1
+	cmp.w	%d1, %d0
+	bne	pifail
+	add.w	#0x0101, %d6
+	sub.w	#1, %d2
+	bne	pisr
+	// the word after one just read is fetched ahead: a write to it must win
+	lea	0x700000, %a3
+	move.w	(%a3)+, %d0
+	move.w	#201, %d2
+piwt:	sub.w	#1, %d2
+	bne	piwt
+	move.w	#0x7E57, (%a3)
+	move.w	(%a3), %d0
+	move.w	#0x7E57, %d1
+	cmp.w	%d1, %d0
+	bne	pifail
+	move.b	#0x99, 2(%a3)           // and a byte write to the next one
+	move.w	(%a3)+, %d0
+	move.w	(%a3), %d0
+	move.w	#0x9902, %d1
+	cmp.w	%d1, %d0
+	bne	pifail
+	// code run from the Pi memory with its data there too (both streams,
+	// writes between the reads): the same routine from ROM gives the answer
+	lea	pisub(%pc), %a2
+	lea	0x780000, %a3
+	move.w	#(pisubend-pisub)/2, %d2
+pisc:	move.w	(%a2)+, (%a3)+
+	sub.w	#1, %d2
+	bne	pisc
+	lea	pir1(%pc), %a6
+	bra	pisub
+pir1:	move.l	%d0, %d5
+	lea	pir2(%pc), %a6
+	lea	0x780000, %a3
+	jmp	(%a3)
+pir2:	move.l	%d5, %d1
+	cmp.l	%d1, %d0
+	bne	pifail
 	move.w	#0x5A5A, (%a1)
 	bra	nopi
+pisub:	lea	0x700000, %a3
+	move.l	#0, %d0
+	move.w	#48, %d2
+pisl:	move.w	(%a3)+, %d1
+	add.w	%d1, %d0
+	move.w	%d0, 0x200(%a3)
+	move.l	0x1FE(%a3), %d1
+	add.l	%d1, %d0
+	sub.w	#1, %d2
+	bne	pisl
+	jmp	(%a6)
+pisubend:
 pifail:	move.w	#0xBAD5, (%a1)
 	move.w	%d0, 2(%a1)            // $116, $118, $11A: what was read, expected, offset
 	move.w	%d1, 4(%a1)
