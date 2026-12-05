@@ -1,18 +1,23 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.34.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.35.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.34; a release zip may be a version or two behind it).
+(the source here is 0.12.35; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.35:** more memory slots for the CPU. In a 7 MHz cycle that the chipset does
+not use, the memory controller now takes a CPU access at three more points, not only at
+the one fixed slot, so an access that arrives off the beat waits less (about 6 % more in
+the core's test loop).
 
 **New in 0.12.34:** a cache for the 68020 (AGA core, **68020 turbo**). The last 1024 words
 read from Kickstart, the 1 MB fast RAM and the Pi memory are kept in the FPGA, and a read
@@ -594,7 +599,7 @@ the same host port.
 Memory map in the 4 MB SRAM: chip RAM 0-2 MB, Kickstart 2-3 MB (a 1 MB ROM
 fills it; a 512 KB ROM is mirrored at $E0), slow or fast RAM 3-4 MB. The SRAM
 controller runs at 113.5 MHz with MiSTer's 16-step cycle: a 4-word chip read
-(AGA) and a CPU slot (fast RAM, turbo, Akiko DMA) each 7 MHz cycle.
+(AGA) and a CPU slot (fast RAM, turbo, Akiko DMA) each 7 MHz cycle, with three more in a cycle the chipset leaves free.
 
 ## Licences
 

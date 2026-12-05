@@ -11,7 +11,7 @@
 //                11/13/15, the same points as MiSTer (AGA wide fetch).
 //                A write ends by state 5.
 //   states 12-15 CPU slot (fast RAM, turbo chip/Kickstart reads).
-//   states 0-3   extra CPU slot when the chipset is idle in this cycle.
+//   states 0-3, 4-7, 8-11  more CPU slots when the chipset is idle in this cycle.
 //
 // Each read access gets 3 states (26 ns) for a 10 ns part, addresses change
 // on the same edge that samples the previous word (input/output registers
@@ -102,7 +102,8 @@ reg        chip_rd;        // chip slot is a read (4-word burst)
 reg        chip_wr;
 reg        rd48;           // this frame's chip access was a read
 reg        cpu_rd, cpu_wr; // CPU access in progress
-reg  [1:0] cpu_slot;       // 1: slot at 0-3, 2: slot at 12-15
+reg  [2:0] cpu_ph = 0;     // state of the CPU access in hand: 1 to 4, 0 none
+reg        idle = 0;       // the chipset does not use this 7 MHz cycle
 reg        req_s;          // cpu_req_t sampled (same MMCM; timed as a single clk_114 cycle, see timing.xdc.in)
 
 assign sram_dout    = wdata;
@@ -124,6 +125,7 @@ task cpu_start;
 		sram_a    <= map_cpu(cpu_addr, cpu_fast, kick1mb);
 		wdata     <= cpu_wdata;
 		sram_ce_n <= 0;
+		cpu_ph    <= 3'd1;
 		if (cpu_we) begin
 			sram_oe_n <= 1;
 			sram_ub_n <= cpu_u_n;
@@ -139,14 +141,21 @@ task cpu_start;
 	end
 endtask
 
-task cpu_finish;
+task deselect;
 	begin
-		if (cpu_rd) cpu_rdata <= rdata_iob;
-		cpu_ack_t <= ~cpu_ack_t;
-		cpu_rd    <= 0;
-		cpu_wr    <= 0;
+		sram_ce_n <= 1;
+		sram_oe_n <= 1;
+		sram_ub_n <= 1;
+		sram_lb_n <= 1;
 	end
 endtask
+
+// A CPU access takes four states from the state it starts in (0, 4, 8 or
+// 12): the write pulse in the second and third (17.6 ns), the read data
+// taken at the fourth (26 ns after the address).  The slots at 0, 4 and 8
+// are there only in a 7 MHz cycle the chipset does not use; the one at 12
+// always.
+wire cpu_free = cpu_pending & ~(cpu_rd | cpu_wr);
 
 always @(posedge clk) begin
 	c1_d   <= c1;
@@ -155,16 +164,26 @@ always @(posedge clk) begin
 
 	rdata_iob <= sram_din;
 
+	// the end of a CPU access (before the chipset's turn below, which may
+	// start in the same state)
+	if (cpu_ph == 3'd4) begin
+		if (cpu_rd) cpu_rdata <= rdata_iob;
+		cpu_ack_t <= ~cpu_ack_t;
+		cpu_rd    <= 0;
+		cpu_wr    <= 0;
+		cpu_ph    <= 0;
+		drive     <= 0;
+		deselect;
+	end
+
 	case (state)
 		0: begin
-			// an access in the 12-15 slot ends here
-			if (cpu_rd | cpu_wr) cpu_finish;
 			sram_we_n <= 1;
 			drive     <= 0;
 			chip_rd   <= 0;
 			chip_wr   <= 0;
-			cpu_slot  <= 0;
 			rd48      <= ~chip_oe_n;
+			idle      <= chip_oe_n & chip_we_n;
 			if (~chip_oe_n) begin
 				// chipset read: word 0 of the 4-word burst
 				sram_a    <= map_addr(chip_addr, kick1mb);
@@ -183,39 +202,24 @@ always @(posedge clk) begin
 				sram_lb_n <= chip_l_n;
 				chip_wr   <= 1;
 			end
-			else if (cpu_pending & ~(cpu_rd | cpu_wr)) begin
-				cpu_start;
-				cpu_slot <= 1;
-			end
-			else begin
-				sram_ce_n <= 1;
-				sram_oe_n <= 1;
-				sram_ub_n <= 1;
-				sram_lb_n <= 1;
-			end
+			else if (cpu_free) cpu_start;
+			else deselect;
 		end
-		1: if (chip_wr | cpu_wr) begin drive <= 1; sram_we_n <= 0; end
-		3: begin
-			// sample word 0 (26 ns), present the next address on the same edge
-			if (chip_rd) sram_a[1:0] <= sram_a[1:0] + 2'd1;
-			if (cpu_slot == 1 && cpu_wr) sram_we_n <= 1;   // 17.6 ns write pulse
-		end
+		1: if (chip_wr) begin drive <= 1; sram_we_n <= 0; end
+		// sample word 0 (26 ns), present the next address on the same edge
+		3: if (chip_rd) sram_a[1:0] <= sram_a[1:0] + 2'd1;
 		4: begin
 			if (chip_rd) w0 <= rdata_iob;
 			if (chip_wr) sram_we_n <= 1;                    // 26 ns write pulse
-			if (cpu_slot == 1) cpu_finish;
+			if (idle & cpu_free) cpu_start;
 		end
-		5: begin
+		5: if (chip_wr) begin
 			drive <= 0;
-			if (~chip_rd) begin
-				sram_ce_n <= 1;
-				sram_oe_n <= 1;
-				sram_ub_n <= 1;
-				sram_lb_n <= 1;
-			end
+			deselect;
 		end
 		6:  if (chip_rd) sram_a[1:0] <= sram_a[1:0] + 2'd1;
 		7:  if (chip_rd) w1 <= rdata_iob;
+		8:  if (idle & cpu_free) cpu_start;
 		9:  begin
 			if (chip_rd) sram_a[1:0] <= sram_a[1:0] + 2'd1;
 			// hand the data over exactly when MiSTer's SDRAM controller does
@@ -226,27 +230,24 @@ always @(posedge clk) begin
 		11: if (rd48) c48_1 <= w1;
 		10: if (chip_rd) w2 <= rdata_iob;
 		12: begin
-			if (cpu_pending) begin
-				cpu_start;
-				cpu_slot <= 2;
-			end
-			else begin
-				sram_ce_n <= 1;
-				sram_oe_n <= 1;
-				sram_ub_n <= 1;
-				sram_lb_n <= 1;
-			end
+			if (cpu_free) cpu_start;
+			else if (~(cpu_rd | cpu_wr)) deselect;
 		end
 		13: begin
 			if (rd48) c48_2 <= w2;
 			if (chip_rd) w3 <= rdata_iob;
 			chip_rd <= 0;
-			if (cpu_wr) begin drive <= 1; sram_we_n <= 0; end
 		end
-		15: begin
-			if (cpu_wr) sram_we_n <= 1;       // 17.6 ns write pulse
-			if (rd48) c48_3 <= w3;
-		end
+		15: if (rd48) c48_3 <= w3;
+		default: ;
+	endcase
+
+	// a CPU access on its way (after the chipset's states above: in a cycle
+	// with a CPU slot before 12 the chipset does nothing)
+	case (cpu_ph)
+		3'd1: begin if (cpu_wr) begin drive <= 1; sram_we_n <= 0; end cpu_ph <= 3'd2; end
+		3'd2: cpu_ph <= 3'd3;
+		3'd3: begin if (cpu_wr) sram_we_n <= 1; cpu_ph <= 3'd4; end              // 17.6 ns write pulse
 		default: ;
 	endcase
 end
