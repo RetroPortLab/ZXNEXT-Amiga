@@ -1,18 +1,29 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.38.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.39.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.38; a release zip may be a version or two behind it).
+(the source here is 0.12.39; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.39:** a little more speed for the 68020's cache and the Pi link (AGA core).
+- The cache keeps a word through a write of one of its bytes (it dropped the word before,
+  so the next read went back to the memory). This helps the 1 MB fast RAM as well as the
+  Pi memory.
+- The Pi link no longer waits for the pins to settle before a step in which no pin
+  changes (the next word of the stream it last read from).
+- The link's two waits can be set in the config file, to find what a given Next and Pi
+  can do: `pi_setup` (clocks of 35 ns the pins settle before each step) and `pi_latch`
+  (clocks from the Pi's answer to taking its data). Both are 9 as before; smaller is
+  faster, too small gives wrong data. See [Pi memory](#pi-memory).
 
 **New in 0.12.38:** a cleaner audio jack. The jack's DAC now sends its seven levels as
 pulse widths, with exactly one rising and one falling edge every sixteen clocks whatever
@@ -578,6 +589,10 @@ fast RAM, or 4 MB (the menu's Extra RAM line chooses; always 4 MB as 68000 or 68
   off, and it takes over the pins of AlpineNext's SPI link (GPIO 7-11) and of NextPi's audio. Switch the Next off and on again before
   using NextPi features (TZX loading, SID music) in the Spectrum core.
 - **No Pi, or no NextPi console:** the core carries on without it (2 MB chip + 1 MB fast).
+- **Link timing.** `pi_setup=9` and `pi_latch=9` in `/amiga/amiganext_aga.cfg` are the
+  link's waits in 35 ns clocks (0 to 15). They are safe as they are. Lower values make
+  the Pi memory faster; if they are too low for the wiring, programs in Pi memory crash
+  or load wrongly, and the values should go back up. The core reads them when it starts.
 - **Is it running?** The menu's Extra RAM line shows `+64M Pi` (or `+4M Pi`), and the bar at the bottom gives the Pi's state when that line is selected.
 - The serial console must be at NextPi's normal 115,200 baud (not changed with `.pisend -U`).
 - **A Pi card of its own** works too: copy `pi/sdcard/` onto a FAT32 card for the Pi

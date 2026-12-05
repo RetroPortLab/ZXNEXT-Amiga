@@ -76,6 +76,8 @@ module pi_bridge
 	input             fetch,        // a read: an instruction fetch (stream 1), not data (stream 2)
 	output reg [15:0] rdata = 16'hFFFF,
 	input             enable,       // from the firmware: it has started the Pi program
+	input       [3:0] setup_n,      // clocks the pins settle before REQ moves (9: about 350 ns)
+	input       [3:0] latch_n,      // clocks from ACK to taking the Pi's data (9)
 	output            present,      // Pi program running: offer the board
 	output            big,          // that program has 64 MB
 
@@ -175,7 +177,16 @@ wire idle = (st == S_IDLE) || (st == S_STRM);
 // toggle REQ after the pins have been stable for a few clocks
 task step(input [3:0] nxt);
 	begin
-		setup   <= 4'd9;                 // about 350 ns: the header's lines settle before REQ moves
+		setup   <= setup_n;              // the header's lines settle before REQ moves
+		st      <= S_SETUP;
+		st_next <= nxt;
+	end
+endtask
+
+// the same for a step that changes no pin but REQ: nothing to settle
+task step_now(input [3:0] nxt);
+	begin
+		setup   <= 4'd0;
 		st      <= S_SETUP;
 		st_next <= nxt;
 	end
@@ -271,8 +282,9 @@ always @(posedge clk) begin
 			end
 			else if (st == S_STRM && !pend) begin
 				// nothing to do: fetch the next word of a stream whose word has been taken
-				if (pv[0] && !bv[0])      begin cur <= 0; cmd_o <= 2'd1; pf_fly <= 1; drop <= 0; step(S_PF); end
-				else if (pv[1] && !bv[1]) begin cur <= 1; cmd_o <= 2'd2; pf_fly <= 1; drop <= 0; step(S_PF); end
+				// (the command pins already say which stream if it is the one of the last step)
+				if (pv[0] && !bv[0])      begin cur <= 0; cmd_o <= 2'd1; pf_fly <= 1; drop <= 0; if (cmd_o == 2'd1) step_now(S_PF); else step(S_PF); end
+				else if (pv[1] && !bv[1]) begin cur <= 1; cmd_o <= 2'd2; pf_fly <= 1; drop <= 0; if (cmd_o == 2'd2) step_now(S_PF); else step(S_PF); end
 			end
 		end
 		S_SETUP: begin
@@ -313,7 +325,7 @@ always @(posedge clk) begin
 		S_RDATA: if (acked) begin
 			// the Pi turns its AD pins on only just before ACK (the last of
 			// them one register write earlier): give them about 350 ns more
-			setup <= 4'd9;
+			setup <= latch_n;
 			st    <= S_RLATCH;
 		end
 		S_RLATCH: begin
@@ -337,7 +349,7 @@ always @(posedge clk) begin
 			st <= S_IDLE;                  // the Pi has let go of AD
 		end
 		S_PF: if (acked) begin
-			setup <= 4'd9;
+			setup <= latch_n;
 			st    <= S_PLATCH;
 		end
 		S_PLATCH: begin

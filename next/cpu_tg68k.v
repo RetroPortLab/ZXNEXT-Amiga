@@ -198,7 +198,7 @@ end
 // when it comes back.  In 68020 turbo a read that is held is answered in the next clock:
 // two clocks (70 ns) for the access in place of the SRAM's four or the
 // Pi's many.  A write of a whole word is kept as it goes out; a write of one
-// byte drops the word.  Everything is dropped while the Amiga is in reset
+// byte changes that byte of a word that is held.  Everything is dropped while the Amiga is in reset
 // (a new Kickstart, a restarted Pi program).
 //
 // One address serves reading and writing (single-port RAM): the CPU's, or
@@ -216,6 +216,8 @@ wire          c_hit = reset_n & dcache_d & c_sel & wr & c_q[32] & (c_q[31:16] ==
 wire          c_fill_ram = ram_busy & (ram_ack_t == ram_req_t) & c_sel & ~pisel & wr;
 wire          c_fill_pi  = pi_busy  & (pi_ack_t  == pi_req_t)  & pisel & wr;
 wire          c_wr       = c_sel & ~wr;
+// a write of a whole word is kept; a write of one byte changes that byte of a word that is held
+wire          c_keep     = (~uds_in & ~lds_in) | (c_q[32] & (c_q[31:16] == c_tag));
 
 always @(posedge clk) begin
 	c_clr <= c_clr + 1'd1;
@@ -224,7 +226,7 @@ always @(posedge clk) begin
 	chit  <= c_hit & ~chit & ~ramready & ~piready & ~akready;
 	cdat  <= c_q[15:0];
 	if (~reset_n)        cmem[c_a] <= 33'd0;
-	else if (c_wr)       cmem[c_a] <= {~uds_in & ~lds_in, c_tag, cpu_dout};
+	else if (c_wr)       cmem[c_a] <= {c_keep, c_tag, uds_in ? c_q[15:8] : cpu_dout[15:8], lds_in ? c_q[7:0] : cpu_dout[7:0]};
 	else if (c_fill_ram) cmem[c_a] <= {1'b1, c_tag, ram_rdata};
 	else if (c_fill_pi)  cmem[c_a] <= {1'b1, c_tag, pi_rdata};
 end

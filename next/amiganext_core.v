@@ -127,7 +127,8 @@ wire [15:0] hak_din, hak_dout, cdda_din;
 wire  [6:0] hak_status;
 wire [15:0] cdda_l, cdda_r;
 
-wire        soc_uart_tx, pi_uart, pi_enable, pi_want64;     // control CPU UART, and whether it goes to the Pi
+wire        soc_uart_tx, pi_uart, pi_enable, pi_want64;
+wire  [3:0] pi_setup, pi_latch;     // control CPU UART, and whether it goes to the Pi
 
 `ifdef AMIGA_AGA
 localparam AGA_BUILD = 1'b1;
@@ -207,6 +208,8 @@ pi_bridge pi_bridge
 	.fetch   (pi_fetch),
 	.rdata   (pi_rdata),
 	.enable  (pi_enable),
+	.setup_n (pi_setup),
+	.latch_n (pi_latch),
 	.present (pi_present),
 	.big     (pi_big),
 	.pi_in   (pi_in),
@@ -588,6 +591,8 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.pi_uart        (pi_uart),
 	.pi_enable      (pi_enable),
 	.pi_want64      (pi_want64),
+	.pi_setup       (pi_setup),
+	.pi_latch       (pi_latch),
 	.pi_status      ({pi_big, pi_present, pi_txd_s[1]}),
 	.fdd_led        (fdd_led),
 	.aga_build      (AGA_BUILD),

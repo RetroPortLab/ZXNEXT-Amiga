@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.38"
+#define VERSION "AmigaNext 0.12.39"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -67,7 +67,10 @@ static uint8_t hdmi_audio = 1;
 static uint8_t stereo_mix;           // 0 none, 1 25 %, 2 50 %, 3 mono (audio_filter.v)
 static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
 static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
-static void pi_ctrl(uint8_t v) { pi_ctl = v; PI_CTRL = v | (pi64 ? 4 : 0); }
+// Pi link timing, in 35 ns clocks (config file only): how long the pins settle
+// before a step, and how long after the Pi's answer its data is taken
+static uint8_t pi_setup = 9, pi_latch = 9;
+static void pi_ctrl(uint8_t v) { pi_ctl = v; PI_CTRL = v | (pi64 ? 4 : 0) | (pi_setup << 8) | (pi_latch << 12); }
 static const char *const mix_names[] = { "off", "25%", "50%", "mono" };
 static uint8_t scanlines;            // 0 off, 1 25 %, 2 50 %, 3 75 %
 static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 720 of HDMI
@@ -124,6 +127,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "extram=%u\n", extram);                f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "cpu=%u\n", cputype);                  f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi64m=%u\n", pi64);                   f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "pi_setup=%u\npi_latch=%u\n", pi_setup, pi_latch); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmi_audio=%u\n", hdmi_audio);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "joyswap=%u\n", joyswap);              f_write(&f, line, strlen(line), &n);
@@ -175,6 +179,8 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "extram")) extram = atoi_(v) & 3;
 			else if (!strcmp(l, "cpu")) cputype = atoi_(v) & 3;
 			else if (!strcmp(l, "pi64m")) pi64 = atoi_(v) & 1;
+			else if (!strcmp(l, "pi_setup")) pi_setup = atoi_(v) & 15;
+			else if (!strcmp(l, "pi_latch")) pi_latch = atoi_(v) & 15;
 			else if (!strcmp(l, "hdmi_audio")) hdmi_audio = v[0] != '0';
 			else if (!strcmp(l, "stereo_mix")) stereo_mix = atoi_(v) & 3;
 			else if (!strcmp(l, "joyswap")) joyswap = v[0] == '1';
