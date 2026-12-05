@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.43"
+#define VERSION "AmigaNext 0.12.44"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -55,7 +55,7 @@ static const char *extram_names[] = { "none", "512K slow", "1M slow", "1M fast" 
 static const uint8_t extram_bits[] = { 0x00, 0x04, 0x08, 0x10 };
 static const char *chipram_names[] = { "512K", "1M", "1.5M", "2M" };
 static const char *cpu_names[] = { "68000", "68010", "68020", "68020 turbo" };
-static const uint8_t cpu_bits[] = { 0x00, 0x01, 0x03, 0x03 | 0x10 };   // [4] turbo chip data (fetches and Kickstart are always turbo on 68020)
+static const uint8_t cpu_bits[] = { 0x00, 0x01, 0x03, 0x03 | 0x10 };   // [4] data too, and the cache; [2] fast chip RAM and [3] fast Kickstart are added from the settings
 static const char *chipset_name(void) { return cd32 ? "CD32" : chipset == 0x10 ? "AGA" : chipset ? "ECS" : "OCS"; }
 static uint8_t video15k = 0;     // VGA connector: 15 kHz RGB + csync (SCART) instead of 31 kHz
 // 0 = as the Next is set up (config.ini), 1 = 31 kHz, 2 = 15 kHz RGB.  Not
@@ -65,6 +65,13 @@ static uint8_t vga_mode = 0;
 static int8_t  next_rgb = -1;    // the Next's own setting: 1 RGB/SCART, 0 VGA/HDMI, -1 unknown
 static uint8_t hdmi_audio = 1;
 static uint8_t stereo_mix;           // 0 none, 1 25 %, 2 50 %, 3 mono (audio_filter.v)
+// "Drives and system" page
+static uint8_t fspeed;               // floppy: 0 normal, 1 turbo
+static uint8_t fdrives = 2;          // floppy drives the Amiga sees: 1 or 2
+static uint8_t ntsc;                 // 0 PAL, 1 NTSC (read by the chipset at reset)
+static uint8_t padmode;              // 0 joysticks, 1 CD32 pads (a CD32 always has pads)
+static uint8_t fastchip = 1;         // 68020: chip RAM read past the chip bus
+static uint8_t fastkick = 1;         // 68020: Kickstart read past the chip bus
 static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
 static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
 // Pi link timing, in 35 ns clocks (config file only): how long the pins settle
@@ -127,6 +134,8 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "extram=%u\n", extram);                f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "cpu=%u\n", cputype);                  f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi64m=%u\n", pi64);                   f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "fspeed=%u\nfdrives=%u\nntsc=%u\npadmode=%u\n", fspeed, fdrives, ntsc, padmode); f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "fastchip=%u\nfastkick=%u\n", fastchip, fastkick); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi_setup=%u\npi_latch=%u\n", pi_setup, pi_latch); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmi_audio=%u\n", hdmi_audio);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
@@ -179,6 +188,12 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "extram")) extram = atoi_(v) & 3;
 			else if (!strcmp(l, "cpu")) cputype = atoi_(v) & 3;
 			else if (!strcmp(l, "pi64m")) pi64 = atoi_(v) & 1;
+			else if (!strcmp(l, "fspeed")) fspeed = atoi_(v) & 1;
+			else if (!strcmp(l, "fdrives")) fdrives = atoi_(v) == 1 ? 1 : 2;
+			else if (!strcmp(l, "ntsc")) ntsc = atoi_(v) & 1;
+			else if (!strcmp(l, "padmode")) padmode = atoi_(v) & 1;
+			else if (!strcmp(l, "fastchip")) fastchip = atoi_(v) & 1;
+			else if (!strcmp(l, "fastkick")) fastkick = atoi_(v) & 1;
 			else if (!strcmp(l, "pi_setup")) pi_setup = atoi_(v) & 15;
 			else if (!strcmp(l, "pi_latch")) pi_latch = atoi_(v) & 15;
 			else if (!strcmp(l, "hdmi_audio")) hdmi_audio = v[0] != '0';
@@ -385,16 +400,19 @@ static uint8_t hdd_config(void)
 }
 
 // ------------------------------------------------------------ core control
+// floppy drives ([3:2] is the count less one) and speed ([0] turbo)
+static void set_floppy(void) { spi_uio_cmd8(UIO_MM2_FLP, ((fdrives - 1) << 2) | fspeed); }
+
 static void apply_config(int reload_kick)
 {
 	uint8_t rstval = SPI_CPU_HLT;
 	spi_uio_cmd8(UIO_MM2_RST, rstval);
 	spi_uio_cmd8(UIO_MM2_HDD, hdd_config());
 	spi_uio_cmd8(UIO_MM2_MEM, chipram | extram_bits[extram]);
-	spi_uio_cmd8(UIO_MM2_CPU, aga_build ? cpu_bits[cputype] : 0x00);
-	spi_uio_cmd8(UIO_MM2_CHIP, chipset);
+	spi_uio_cmd8(UIO_MM2_CPU, aga_build ? cpu_bits[cputype] | (fastchip ? 0x04 : 0) | (fastkick ? 0x08 : 0) : 0x00);
+	spi_uio_cmd8(UIO_MM2_CHIP, chipset | (ntsc ? 0x02 : 0));
 	pi_ctrl(pi_ctl);                           // which Pi board the Amiga finds when it starts
-	spi_uio_cmd8(UIO_MM2_FLP, (1 << 2) | 0);   // 2 drives, normal speed
+	set_floppy();
 
 	if (reload_kick) {
 		rstval |= SPI_RST_CPU | SPI_CPU_HLT;
@@ -410,7 +428,7 @@ static void apply_config(int reload_kick)
 
 	spi_uio_cmd16(UIO_MM2_VID, 0);
 	spi_uio_cmd8(UIO_MM2_AUD, stereo_mix);
-	spi_uio_cmd16(UIO_MM2_JOY, (joyswap ? 0x08 : 0) | (cd32 ? 0x04 : 0));   // swap ports; CD32 pads
+	spi_uio_cmd16(UIO_MM2_JOY, (joyswap ? 0x08 : 0) | (cd32 || padmode ? 0x04 : 0));   // swap ports; CD32 pads
 	input_set_joymap(keymap, !joyswap);   // Minimig: _joy1 (Next port 2) feeds Amiga port 2 unless swapped
 	if (cd32) cd32_init();
 }
@@ -586,7 +604,7 @@ static void menu_tick(void)
 }
 
 // ------------------------------------------------------------ menu
-enum { M_MAIN, M_FILES, M_OPTS, M_VIDEO };
+enum { M_MAIN, M_FILES, M_OPTS, M_VIDEO, M_SYS };
 // file targets: 0/1 = DF0/DF1, 2 = Kickstart, 3/4 = HD0/HD1
 enum { T_DF0, T_DF1, T_KICK, T_HD0, T_HD1, T_CD };
 static int menu_mode, menu_sel, menu_top, file_target;
@@ -669,10 +687,13 @@ static void scan_dir(void)
 	}
 }
 
-enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM, MI_EXTRAM, MI_CPU, MI_VIDEO, MI_OPTS, MI_RESET, MI_EXIT, MAIN_ITEMS };
+enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM, MI_EXTRAM, MI_CPU, MI_VIDEO, MI_OPTS, MI_SYS, MI_RESET, MAIN_ITEMS };
 // options page: three settings, then the joystick port's inputs as keys
 enum { OI_SWAP, OI_HDMI, OI_MIX, OI_MAP0, OPT_ITEMS = OI_MAP0 + JI_COUNT };
 enum { VI_SCAN, VI_FIT, VI_HPOS, VI_VGA, VI_BOXES, VID_ITEMS };
+// drives and system page; the last two are the 68020's (AGA core)
+enum { SI_FSPEED, SI_FDRIVES, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SYS_ITEMS_ALL };
+#define SYS_ITEMS (aga_build ? SYS_ITEMS_ALL : SI_FCHIP)
 static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)", "dark (75%)" };
 static const char *const ji_names[JI_COUNT] = { "Right", "Left", "Down", "Up", "Fire 1 (B)", "Fire 2 (C)", "Pad X", "Pad A", "Pad Z", "Pad Y", "Pad Start" };
 static int capture_item = -1;
@@ -751,11 +772,11 @@ static void draw_menu(void)
 			case MI_VIDEO:   osd_item(l, IC_VIDEO, "Video", "\x1f", sel, 0); break;
 			case MI_OPTS:    osd_item(l, IC_JOYSTICK, "Controls and audio", "\x1f", sel, 0); break;
 			case MI_RESET:   osd_item(l, IC_RESET, pending ? "Apply changes and reset" : "Reset Amiga", 0, sel, 0); break;
-			case MI_EXIT:    osd_item(l, IC_EXIT, pending ? "Exit without applying" : "Exit menu", 0, sel, 0); break;
+			case MI_SYS:     osd_item(l, IC_FLOPPY, "Drives and system", "\x1f", sel, 0); break;
 			}
 		}
 		// group the lines: drives, machine, pages, actions
-		osd_rule(1 + MI_HD1); osd_rule(1 + MI_CPU); osd_rule(1 + MI_OPTS);
+		osd_rule(1 + MI_HD1); osd_rule(1 + MI_CPU); osd_rule(1 + MI_SYS);
 		if (!sd_mounted) draw_footer("No SD card (FAT32 or exFAT)", 1);
 		else if (cd32 && !cd32_kick[0]) draw_footer("Put cd32.rom in /amiga/", 1);
 		else if (!cd32 && !kick_path[0]) draw_footer("Put kick.rom in /amiga/", 1);
@@ -774,7 +795,7 @@ static void draw_menu(void)
 			else                    draw_footer("Pi memory: no Pi console found", 0);
 		}
 		else if (menu_sel >= MI_MACHINE && menu_sel <= MI_CPU && menu_sel != MI_KICK) draw_footer(pending ? "\x1e \x1f change   Apply when done" : "\x1e \x1f change   Esc close", 0);
-		else if (pending) draw_footer(menu_sel == MI_RESET ? "Enter apply and reset" : "Changes wait for Apply", 0);
+		else if (pending) draw_footer(menu_sel == MI_RESET ? "Enter apply and reset" : "Changes wait: Esc drops them", 0);
 		else draw_footer("Enter select   Esc close", 0);
 		if (pending) { draft_xfer(1); sc_text = draft_ptr(sc_text); }
 	}
@@ -794,6 +815,24 @@ static void draw_menu(void)
 			}
 		}
 		draw_footer("\x1e \x1f change   Esc back", 0);
+	}
+	else if (menu_mode == M_SYS) {
+		draw_title("Drives and system");
+		for (int i = 0; i < SYS_ITEMS; i++) {
+			int sel = i == menu_sel, l = 1 + i;
+			switch (i) {
+			case SI_FSPEED:  osd_item(l, IC_FLOPPY, "Floppy speed", fspeed ? "turbo" : "normal", sel, 1); break;
+			case SI_FDRIVES: osd_item(l, IC_FLOPPY, "Floppy drives", fdrives == 1 ? "DF0 only" : "DF0 and DF1", sel, 1); break;
+			case SI_TV:      osd_item(l, IC_VIDEO, "TV standard", ntsc ? "NTSC" : "PAL", sel, 1); break;
+			case SI_PAD:     osd_item(l, IC_JOYSTICK, "Controllers", cd32 ? "CD32 pads (CD32)" : padmode ? "CD32 pads" : "joysticks", sel, !cd32); break;
+			case SI_FCHIP:   osd_item(l, IC_CPU, "68020 chip RAM", fastchip ? "fast" : "at bus speed", sel, 1); break;
+			case SI_FKICK:   osd_item(l, IC_CPU, "68020 Kickstart", fastkick ? "fast" : "at bus speed", sel, 1); break;
+			}
+		}
+		osd_rule(1 + SI_FDRIVES); osd_rule(1 + SI_PAD);
+		draw_footer(menu_sel == SI_FSPEED ? "Turbo: some disks will not load" :
+		            menu_sel == SI_PAD    ? "\x1e \x1f change   Esc back" :
+		                                    "Used from the next reset", 0);
 	}
 	else if (menu_mode == M_OPTS) {
 		draw_title("Controls and audio");
@@ -870,7 +909,7 @@ static void set_hd(int unit, const char *path)
 
 static void apply_joystick(void)
 {
-	spi_uio_cmd16(UIO_MM2_JOY, (joyswap ? 0x08 : 0) | (cd32 ? 0x04 : 0));
+	spi_uio_cmd16(UIO_MM2_JOY, (joyswap ? 0x08 : 0) | (cd32 || padmode ? 0x04 : 0));
 	input_set_joymap(keymap, !joyswap);
 }
 
@@ -955,7 +994,7 @@ static void menu_key(int k)
 				}
 				else amiga_reset();
 				menu_close(); return;
-			case MI_EXIT: menu_close(); return;
+			case MI_SYS: if (k == MK_ENTER || k == MK_RIGHT) { menu_mode = M_SYS; menu_sel = 0; } break;
 			}
 			if (cfg_line) { draft_xfer(1); pending = draft_xfer(2); }
 			break; }
@@ -976,6 +1015,24 @@ static void menu_key(int k)
 			case VI_BOXES: statusbar ^= 1; break;
 			}
 			set_misc();
+			cfg_save();
+			break;
+		}
+	}
+	else if (menu_mode == M_SYS) {
+		switch (k) {
+		case MK_UP:   menu_sel = (menu_sel + SYS_ITEMS - 1) % SYS_ITEMS; break;
+		case MK_DOWN: menu_sel = (menu_sel + 1) % SYS_ITEMS; break;
+		case MK_ESC: case MK_BACK: menu_mode = M_MAIN; menu_sel = MI_SYS; break;
+		case MK_LEFT: case MK_RIGHT: case MK_ENTER:
+			switch (menu_sel) {
+			case SI_FSPEED:  fspeed ^= 1; set_floppy(); break;                 // at once
+			case SI_FDRIVES: fdrives = 3 - fdrives; break;                    // these three: at the next reset
+			case SI_TV:      ntsc ^= 1; break;
+			case SI_PAD:     if (!cd32) { padmode ^= 1; apply_joystick(); } break;   // at once
+			case SI_FCHIP:   fastchip ^= 1; break;
+			case SI_FKICK:   fastkick ^= 1; break;
+			}
 			cfg_save();
 			break;
 		}

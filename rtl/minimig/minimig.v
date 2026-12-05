@@ -420,7 +420,9 @@ wire        reset = sys_reset | ~_cpu_reset_in; // both tg68k and minimig_syscon
 assign pwr_led = ~_led;
 
 assign memcfg = {memory_config[7],memory_config[5:0]};
-assign cachecfg = {cachecfg_pre[2], ~ovl, ~ovl};
+// AmigaNext: [1] fast Kickstart and [0] fast chip RAM come from the firmware
+// (CPU config bits 3 and 2), and never while the overlay is on
+assign cachecfg = {cachecfg_pre[2], cachecfg_pre[1] & ~ovl, cachecfg_pre[0] & ~ovl};
 
 // NTSC/PAL switching is controlled by OSD menu, change requires reset to take effect
 always @(posedge clk) if (clk7_en && reset) ntsc <= chipset_config[1];
