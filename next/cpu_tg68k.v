@@ -98,8 +98,8 @@ reg         ram_busy = 0;
 reg         pi_busy = 0;
 
 wire cpu_req = (cpustate != 2'b01);
-wire hit1, hit2;                              // a read answered in its first clock (see the cache)
-wire clkena  = ~cpu_req | chipready | ramready | akready | piready | chit | hit1 | hit2;
+wire hit1, hit2, hitr;                        // a read answered in its first clock (see the cache)
+wire clkena  = ~cpu_req | chipready | ramready | akready | piready | chit | hit1 | hit2 | hitr;
 wire adv_mem = cpu_req & clkena;              // the CPU leaves a memory access with this clock
 
 TG68KdotC_Kernel
@@ -317,6 +317,61 @@ always @(posedge clk) begin
 	else if (c_fill_pi)  cmem[c_a] <= {1'b1, c_tag, pi_rdata};
 end
 
+// ------------------------------------------------------------------ recent words
+// Eight words in registers, each with its whole address: the last eight that
+// were read and took more than one clock (so not the ones the look-ahead
+// had ready: the top of a loop, a variable, the stack).  A read of one of
+// them is answered in its first clock.
+//
+// They are kept true: a write by the CPU to one of them changes it (not a
+// word of Kickstart, which a write does not change), and a chip bus write
+// drops every chip RAM word among them.  A chip RAM word is not taken in
+// while such a write is going by.
+localparam RN = 8;
+reg  [31:0] r_a [0:RN-1];
+reg  [15:0] r_d [0:RN-1];
+reg  [RN-1:0] r_v = 0, r_c = 0;      // held; a chip RAM word
+reg   [2:0] r_p = 0;                 // the next to be replaced
+reg         sn_d = 0;                // a chip bus write in the last clock
+wire [RN-1:0] r_m;
+reg  [15:0] r_q;
+genvar ri;
+generate for (ri = 0; ri < RN; ri = ri + 1) begin : recent
+	assign r_m[ri] = r_v[ri] & (cpu_addr == r_a[ri]);
+end endgenerate
+integer rj;
+always @(*) begin
+	r_q = 16'd0;
+	for (rj = 0; rj < RN; rj = rj + 1) r_q = r_q | (r_d[rj] & {16{r_m[rj]}});
+end
+assign hitr = reset_n & dcache_d & cpu_req & wr & (|r_m) & ~sel_nmi_vector;
+
+wire sel_kickaddr = !cpu_addr[31:24] && (&cpu_addr[23:19] || cpu_addr[23:19] == 5'b11100);
+// taken in: a read from what the cache holds that waited, as the CPU takes its word
+wire r_ins = adv_mem & wr & c_sel & ~hit1 & ~hit2 & ~(|r_m)
+           & ~(c_chip & (snoop_wr | sn_d | fill_dirty));
+
+always @(posedge clk) begin
+	sn_d <= snoop_wr;
+	if (~reset_n) r_v <= 0;
+	else begin
+		for (rj = 0; rj < RN; rj = rj + 1) begin
+			if (cpu_req & ~wr & r_m[rj] & ~sel_kickaddr) begin
+				if (~uds_in) r_d[rj][15:8] <= cpu_dout[15:8];
+				if (~lds_in) r_d[rj][7:0]  <= cpu_dout[7:0];
+			end
+		end
+		if (r_ins) begin
+			r_a[r_p] <= cpu_addr;
+			r_d[r_p] <= cpu_din;
+			r_v[r_p] <= 1'b1;
+			r_c[r_p] <= c_chip;
+			r_p      <= r_p + 1'd1;
+		end
+		if (snoop_wr) for (rj = 0; rj < RN; rj = rj + 1) if (r_c[rj]) r_v[rj] <= 1'b0;
+	end
+end
+
 // ------------------------------------------------------------------ SRAM path
 reg [15:0] ramdat;
 
@@ -324,7 +379,7 @@ always @(posedge clk) begin
 	ramready <= 0;
 	if (~reset_n) ram_busy <= 0;
 	else if (~ram_busy) begin
-		if (ramsel & ~ramready & ~c_hit & ~chit & ~hit1 & ~hit2) begin
+		if (ramsel & ~ramready & ~c_hit & ~chit & ~hit1 & ~hit2 & ~hitr) begin
 			ram_addr  <= {cpu_addr[23:19], cpu_addr[18] | (sel_kicklower & bootrom), cpu_addr[17:1]};
 			ram_fast  <= sel_z2ram;
 			ram_we    <= ~wr;
@@ -394,7 +449,7 @@ always @(posedge clk) begin
 	piready <= 0;
 	if (~reset_n) pi_busy <= 0;
 	else if (~pi_busy) begin
-		if (pisel & ~piready & ~c_hit & ~chit & ~hit1 & ~hit2) begin
+		if (pisel & ~piready & ~c_hit & ~chit & ~hit1 & ~hit2 & ~hitr) begin
 			pi_addr   <= pi_is_z3 ? cpu_addr[25:1] : {4'd0, pi_off[1:0], cpu_addr[19:1]};
 			pi_we     <= ~wr;
 			pi_u_n    <= uds_in;
@@ -442,7 +497,7 @@ end
 wire card_on        = (autocfg_card == 2'd0) ? fastram_en : card_pi ? pi_present : 1'b0;
 wire sel_autoconfig = card_on && chip_addr[23:16] == 8'hE8;   // $E80000
 
-assign cpu_din = hit1 ? nq[15:0] : hit2 ? nq2[15:0] : chit ? cdat : ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
+assign cpu_din = hitr ? r_q : hit1 ? nq[15:0] : hit2 ? nq2[15:0] : chit ? cdat : ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
 
 reg old_uds;
 always @(posedge clk) begin
