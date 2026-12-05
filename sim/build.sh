@@ -38,7 +38,8 @@ struct.pack_into('>I',r,4,0x40); struct.pack_into('>III',r,64,128,32,2)   # cyli
 d[0:512]=r
 open('build/test.hdf','wb').write(d)
 PY
-printf 'df0=/amiga/test.adf\nhd0=/amiga/test.hdf\nkeymap=FFFFFFFFFF40FFFFFFFFFF\n' > build/amiganext.cfg
+# SIM_CFG: more lines for the config file, e.g. SIM_CFG='cpu=3' (68020 turbo)
+printf 'df0=/amiga/test.adf\nhd0=/amiga/test.hdf\nkeymap=FFFFFFFFFF40FFFFFFFFFF\n%s\n' "$SIM_CFG" > build/amiganext.cfg
 if [ ! -x build/mkimg ]; then
   mkdir -p build/hostfat
   cp $ROOT/fw/fatfs/{ff.c,ff.h,diskio.h,ffunicode.c,ffconf.h} build/hostfat/

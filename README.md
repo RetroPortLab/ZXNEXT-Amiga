@@ -1,18 +1,24 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.33.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.34.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.33; a release zip may be a version or two behind it).
+(the source here is 0.12.34; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.34:** a cache for the 68020 (AGA core, **68020 turbo**). The last 1024 words
+read from Kickstart, the 1 MB fast RAM and the Pi memory are kept in the FPGA, and a read
+of one of them is answered in 70 ns in place of the memory's 141 ns, or the Pi's
+microseconds. Loops run from the cache; programs in Pi memory gain most. Chip RAM is not
+cached (the blitter and the disk write there). Plain **68020** runs as before.
 
 **New in 0.12.33:** the menu's hard disk line no longer counts as errors the commands a
 hard disk does not have (such as `A1`, the system's probe for a CD-ROM drive at every
@@ -268,7 +274,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | Chipset | OCS, ECS, AGA, CD32 (AGA and CD32 on the AGA core only) |
 | Chip RAM | 512K, 1M, 1.5M, 2M |
 | Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). `+ 4M Pi` is added while the [Pi memory](#pi-memory) board is running; select the line to see the Pi's state at the bottom |
-| CPU | AGA core: 68000, 68010, 68020, 68020 turbo |
+| CPU | AGA core: 68000, 68010, 68020, 68020 turbo (turbo: chip RAM data on the fast path, and the cache) |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
 | Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), buttons as keys |
 | Reset Amiga / Exit menu | With changes waiting these read **Apply changes and reset** and **Exit without applying** |

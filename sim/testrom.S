@@ -151,10 +151,10 @@ piwt:	sub.w	#1, %d2
 	bne	pifail
 	// code run from the Pi memory with its data there too (both streams,
 	// writes between the reads): the same routine from ROM gives the answer
-	lea	pisub(%pc), %a2
+	lea	pisub(%pc), %a4
 	lea	0x780000, %a3
 	move.w	#(pisubend-pisub)/2, %d2
-pisc:	move.w	(%a2)+, (%a3)+
+pisc:	move.w	(%a4)+, (%a3)+
 	sub.w	#1, %d2
 	bne	pisc
 	lea	pir1(%pc), %a6

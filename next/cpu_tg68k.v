@@ -4,7 +4,8 @@
 //
 // Reduced from MiSTer's cpu_wrapper.v (Tobias Gubener, Alexey Melnikov):
 // same TG68K instance, chip bus state machine, turbo logic and autoconfig,
-// without fx68k, Zorro III, RTG, Toccata and the caches.  The KS3 has 1 MB
+// without fx68k, Zorro III, RTG, Toccata and MiSTer's caches (a small cache
+// of its own is further down).  The KS3 has 1 MB
 // left for fast RAM, autoconfigured as a 1 MB Zorro II board at $200000.
 // A second, 4 MB Zorro II board is the Raspberry Pi's memory (pi_bridge),
 // offered only while the Pi program is running.
@@ -86,6 +87,10 @@ reg         chipready;
 reg         ramready;
 reg         akready;
 reg         piready;
+reg         chit = 0;           // one clk_sys: the cache answers this access
+reg  [15:0] cdat;
+reg         ram_busy = 0;
+reg         pi_busy = 0;
 
 wire cpu_req = (cpustate != 2'b01);
 
@@ -106,7 +111,7 @@ cpu
 (
 	.clk           (clk),
 	.nReset        (reset_n),
-	.clkena_in     (~cpu_req | chipready | ramready | akready | piready),
+	.clkena_in     (~cpu_req | chipready | ramready | akready | piready | chit),
 	.data_in       (cpu_din),
 	.IPL           (cpu_ipl),
 	.IPL_autovector(1'b1),
@@ -179,17 +184,53 @@ always @(posedge clk) begin
 	if (ak_cs) begin akdat <= ak_dout; akready <= 1; end
 end
 
+// ------------------------------------------------------------------ cache
+// 1024 words, direct mapped, in distributed RAM (the block RAM is all in
+// use), for what only this CPU can change: Kickstart, the 1 MB fast RAM and
+// the Pi memory.  Not chip RAM: the blitter and the disk write there.
+//
+// A read that is not held goes to the SRAM or the Pi as before and is kept
+// when it comes back.  In 68020 turbo a read that is held is answered in the next clock:
+// two clocks (70 ns) for the access in place of the SRAM's four or the
+// Pi's many.  A write of a whole word is kept as it goes out; a write of one
+// byte drops the word.  Everything is dropped while the Amiga is in reset
+// (a new Kickstart, a restarted Pi program).
+//
+// One address serves reading and writing (single-port RAM): the CPU's, or
+// the sweep's during reset.
+localparam CB = 10;
+(* ram_style = "distributed" *) reg [29:0] cmem [0:(1 << CB) - 1];   // {held, A23:A11, word}
+reg  [CB-1:0] c_clr = 0;
+wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | pisel;
+wire [CB-1:0] c_a   = reset_n ? cpu_addr[CB:1] : c_clr;
+wire   [29:0] c_q   = cmem[c_a];
+// answers only in 68020 turbo (dcache_d); it is kept up to date in every mode
+wire          c_hit = reset_n & dcache_d & c_sel & wr & c_q[29] & (c_q[28:16] == cpu_addr[23:11]);
+// kept when it comes back from the SRAM or the Pi
+wire          c_fill_ram = ram_busy & (ram_ack_t == ram_req_t) & c_sel & ~pisel & wr;
+wire          c_fill_pi  = pi_busy  & (pi_ack_t  == pi_req_t)  & pisel & wr;
+wire          c_wr       = c_sel & ~wr;
+
+always @(posedge clk) begin
+	c_clr <= c_clr + 1'd1;
+	// a hit is only looked for while the CPU waits: in the clock in which it
+	// is let on, the address is still the last access's
+	chit  <= c_hit & ~chit & ~ramready & ~piready & ~akready;
+	cdat  <= c_q[15:0];
+	if (~reset_n)        cmem[c_a] <= 30'd0;
+	else if (c_wr)       cmem[c_a] <= {~uds_in & ~lds_in, cpu_addr[23:11], cpu_dout};
+	else if (c_fill_ram) cmem[c_a] <= {1'b1, cpu_addr[23:11], ram_rdata};
+	else if (c_fill_pi)  cmem[c_a] <= {1'b1, cpu_addr[23:11], pi_rdata};
+end
+
 // ------------------------------------------------------------------ SRAM path
-// Toggle handshake to the 114 MHz controller; ramready is a single-cycle
-// clock enable for TG68K once the access has completed.
-reg        ram_busy = 0;
 reg [15:0] ramdat;
 
 always @(posedge clk) begin
 	ramready <= 0;
 	if (~reset_n) ram_busy <= 0;
 	else if (~ram_busy) begin
-		if (ramsel & ~ramready) begin
+		if (ramsel & ~ramready & ~c_hit & ~chit) begin
 			ram_addr  <= {cpu_addr[23:19], cpu_addr[18] | (sel_kicklower & bootrom), cpu_addr[17:1]};
 			ram_fast  <= sel_z2ram;
 			ram_we    <= ~wr;
@@ -208,14 +249,13 @@ always @(posedge clk) begin
 end
 
 // ------------------------------------------------------------------ Pi memory path
-reg        pi_busy = 0;
 reg [15:0] pidat;
 
 always @(posedge clk) begin
 	piready <= 0;
 	if (~reset_n) pi_busy <= 0;
 	else if (~pi_busy) begin
-		if (pisel & ~piready) begin
+		if (pisel & ~piready & ~c_hit & ~chit) begin
 			pi_addr   <= {pi_off[1:0], cpu_addr[19:1]};
 			pi_we     <= ~wr;
 			pi_u_n    <= uds_in;
@@ -260,7 +300,7 @@ end
 wire card_on        = (autocfg_card == 2'd0) ? fastram_en : card_pi ? pi_present : 1'b0;
 wire sel_autoconfig = card_on && chip_addr[23:16] == 8'hE8;   // $E80000
 
-assign cpu_din = ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
+assign cpu_din = chit ? cdat : ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
 
 reg old_uds;
 always @(posedge clk) begin
