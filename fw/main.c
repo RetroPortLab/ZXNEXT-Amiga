@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.40"
+#define VERSION "AmigaNext 0.12.41"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -1151,6 +1151,33 @@ static void sram_test(void)
 	for (int i = 0; i < 4; i++) printf_("%s\n", chk_line[i]);
 }
 
+// one frame of the startup screen; secs < 0: the Pi memory program is being started
+static void startup_draw(int secs)
+{
+	char l[40];
+	osd_clear();
+	draw_title("Startup check");
+	for (int i = 0; i < 4; i++) osd_print(2 + i, chk_line[i], 0);
+	uint64_t m = KEYB_LO | ((uint64_t)KEYB_HI << 32);
+	int n = 0; for (uint64_t t = m; t; t &= t - 1) n++;
+	snprintf_(l, 34, " Keys held: %d", n);                         osd_print(7, l, 0);
+	uint32_t in = INPUTS;
+	snprintf_(l, 34, " Buttons Drive %d NMI %d Reset %d", (in >> 16) & 1, (in >> 17) & 1, (in >> 18) & 1);
+	osd_print(8, l, 0);
+	snprintf_(l, 34, " Joy L %02X  R %02X", in & 0x3F, (in >> 8) & 0x3F);  osd_print(9, l, 0);
+	if (aga_build) {
+		// the Pi memory board (as the menu's Extra RAM line says it)
+		const char *pm = secs < 0 ? "starting..." : (PI_CTRL & 2) ? (pi_64m() ? "ready, 64 MB" : "ready, 4 MB") :
+		                 pi_state == 1 ? "did not start" : "no Pi found";
+		snprintf_(l, 34, " Pi memory: %s", pm);
+		osd_print(10, l, 0);
+	}
+	if (secs >= 0) { snprintf_(l, 34, " Starting in %u s", (unsigned)secs); osd_print(12, l, 0); }
+	osd_print(14, aga_build ? " " VERSION " AGA" : " " VERSION, 0);
+	draw_footer("Ported by Tyke", 0);
+	osd_update();
+}
+
 static void startup_screen(void)
 {
 	uint32_t t0 = millis();
@@ -1160,23 +1187,17 @@ static void startup_screen(void)
 	const uint32_t hold = 6000;
 #endif
 	osd_show(1);
-	while (millis() - t0 < hold) {
-		char l[40];
-		osd_clear();
-		draw_title("Startup check");
-		for (int i = 0; i < 4; i++) osd_print(2 + i, chk_line[i], 0);
-		uint64_t m = KEYB_LO | ((uint64_t)KEYB_HI << 32);
-		int n = 0; for (uint64_t t = m; t; t &= t - 1) n++;
-		snprintf_(l, 34, " Keys held: %d", n);                         osd_print(7, l, 0);
-		uint32_t in = INPUTS;
-		snprintf_(l, 34, " Buttons Drive %d NMI %d Reset %d", (in >> 16) & 1, (in >> 17) & 1, (in >> 18) & 1);
-		osd_print(8, l, 0);
-		snprintf_(l, 34, " Joy L %02X  R %02X", in & 0x3F, (in >> 8) & 0x3F);  osd_print(9, l, 0);
-		snprintf_(l, 34, " Starting in %u s", (unsigned)((hold - (millis() - t0)) / 1000 + 1));
-		osd_print(12, l, 0);
-		osd_update();
-		delay_ms(100);
+	if (aga_build) {
+		// the Pi memory program is started while the screen is up (a few
+		// seconds of the six), so the screen can say how that went
+		startup_draw(-1);
+		pi_start();
 	}
+	do {
+		uint32_t t = millis() - t0;
+		startup_draw(t < hold ? (int)((hold - t) / 1000 + 1) : 1);
+		delay_ms(100);
+	} while (millis() - t0 < hold);
 	osd_show(0);
 }
 
@@ -1240,8 +1261,7 @@ int main(void)
 	ide_open(2, 0);                    // secondary port: no drives, but answer its resets
 	ide_open(3, 0);
 	if (cd32 && cd_path[0]) set_cd(cd_path);
-	if (aga_build) pi_start();
-	apply_config(1);
+	apply_config(1);                   // (the Pi memory program was started during the startup screen)
 	if (df0[0]) InsertFloppy(&df[0], df0);
 	if (df1[0]) InsertFloppy(&df[1], df1);
 	UpdateDriveStatus();
