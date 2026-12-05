@@ -1,7 +1,7 @@
 // AmigaNext Pi memory: the program on the Next's Raspberry Pi Zero.
 //
-// Keeps 4 MB of the Pi's RAM and serves it to the AmigaNext AGA core as a
-// Zorro II memory board over the accelerator header's GPIO pins (see
+// Keeps 64 MB of the Pi's RAM and serves it to the AmigaNext AGA core as a
+// memory board (Zorro III, or 4 MB of it as Zorro II) over the accelerator header's GPIO pins (see
 // next/pi_bridge.v for the protocol):
 //
 //   GPIO 0-13 AD13:0, GPIO 26-27 AD15:14 (address bits 16:1, then data)
@@ -10,7 +10,9 @@
 //   (GPIO 14/15 stay the Pi's serial console)
 //
 // The FPGA moves REQ once per step; this program does the step and copies
-// REQ to ACK.  A read's second step carries a stream number in the command
+// REQ to ACK.  The pins carry 21 address bits (4 MB); the bits above them
+// are a page, set by a read's address step followed by a step with command 3.
+// A read's second step otherwise carries a stream number in the command
 // pins (1 or 2): the address becomes that stream's, and this program keeps
 // the AD pins and sends the stream's next word at each further step with
 // command 1 or 2, until a step with command 0.  (Command 0 in the second
@@ -32,9 +34,12 @@
 #define PIN_REQ    23
 #define PIN_ACK    24
 #define PIN_READY  25
-#define RAM_WORDS  (2u * 1024 * 1024)          // 4 MB
+#ifndef PI_RAM_MB
+#define PI_RAM_MB  64                          // a power of two; the pins carry 4 MB, the rest is pages
+#endif
+#define RAM_WORDS  (PI_RAM_MB * 512u * 1024)
 #ifndef PI_PULSES
-#define PI_PULSES  12                          // 8: announce as a program without read streams (for tests)
+#define PI_PULSES  15                          // 15: read streams and pages; 12: streams (4 MB used); 8: neither (for tests)
 #endif
 
 // AD bits 13:0 on GPIO 13:0, bits 15:14 on GPIO 27:26
@@ -122,7 +127,7 @@ static int platform_init(void)
 	// into the background: the console gets its prompt back
 	long pid = sys6(SYS_fork, 0, 0, 0, 0, 0, 0);
 	if (pid != 0) {
-		if (pid > 0) say("anpiram: AmigaNext Pi memory running (4 MB)\n");
+		if (pid > 0) say("anpiram: AmigaNext Pi memory running (64 MB)\n");
 		return 0;
 	}
 	sys6(SYS_setsid, 0, 0, 0, 0, 0, 0);
@@ -225,9 +230,9 @@ int ENTRY(void)
 	// start with ACK = REQ: nothing pending
 	uint32_t req = (gpio_lev() >> PIN_REQ) & 1;
 	ack(req);
-	// announce: twelve pulses on READY, then high (the FPGA arms on these,
-	// not on the level, which the Pi's own system might drive; twelve, not
-	// eight, says that this program knows read streams)
+	// announce: fifteen pulses on READY, then high (the FPGA arms on these,
+	// not on the level, which the Pi's own system might drive; fifteen, not
+	// eight or twelve, says that this program knows read streams and pages)
 	for (int i = 0; i < PI_PULSES; i++) {
 		gpio_set(1u << PIN_READY); pulse_delay();
 		gpio_clr(1u << PIN_READY); pulse_delay();
@@ -235,19 +240,22 @@ int ENTRY(void)
 	gpio_set(1u << PIN_READY);
 
 	uint32_t next[2] = { 0, 0 };                   // the two read streams' next addresses
+	uint32_t page = 0;                             // the address bits above the pins' 21
 
 	for (;;) {
 		// step 1: address and command
 		wait_req(req); req ^= 1;
 		uint32_t l   = gpio_lev();                 // read again: all pins settled
-		uint32_t a   = ad_from_pins(l) | (((l >> 16) & 0x1F) << 16);
+		uint32_t a21 = ad_from_pins(l) | (((l >> 16) & 0x1F) << 16);
+		uint32_t a   = ((page << 21) | a21) & (RAM_WORDS - 1);
 		uint32_t cmd = (l >> 21) & 3;
 		ack(req);
 
 		// step 2: the data (write), or the FPGA has let go of AD (read)
 		wait_req(req); req ^= 1;
 		if (cmd == 0) {
-			uint32_t c = (gpio_lev() >> 21) & 3;   // 0 single read, 1 or 2 the stream this address is for
+			uint32_t c = (gpio_lev() >> 21) & 3;   // 0 single read, 1 or 2 the stream this address is for, 3 it is the page
+			if (c == 3) { page = a21; ack(req); continue; }
 			if (c != 1 && c != 2) c = 0;
 			ad_put(ram[a]);
 			for (int r = 0; r < 3; r++) gpio_fsel(r, ad_w[r]);

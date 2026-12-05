@@ -134,7 +134,7 @@ def fpga_step():
         if got != want:
             errors += 1
             if errors < 5: print('stream %d read %06X: %04X, expected %04X' % (sid, nextp[sid] * 2, got, want))
-        nextp[sid] = (nextp[sid] + 1) & 0x1FFFFF
+        nextp[sid] = (nextp[sid] + 1) & 0x1FFFFFF     # 64 MB: on into the next page
         done += 1; srem -= 1
         if srem == 0 and op_i < len(ops) and ops[op_i][0] == 'c':
             _, _, sid, srem = ops[op_i]; op_i += 1

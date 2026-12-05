@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.35"
+#define VERSION "AmigaNext 0.12.36"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -413,6 +413,9 @@ static void pi_puts(const char *s)
 	while (*s) { while (UART & 1) ; UART = (uint8_t)*s++; }
 }
 
+// the Pi board is 64 MB (Zorro III): its program has that much and the CPU is a 68020
+static int pi_64m(void) { return (PI_CTRL & 4) && cputype >= 2; }
+
 static uint8_t pi_state;                // for the menu: 0 no Pi console found, 1 the program did not start, 2 it started
 
 static void pi_start(void)
@@ -449,7 +452,7 @@ static void pi_start(void)
 	while (!(PI_CTRL & 2) && MS_TIMER - t0 < 3000) ;
 	if (!(PI_CTRL & 2)) PI_CTRL = 0;
 	pi_state = (PI_CTRL & 2) ? 2 : 1;
-	printf_("pi: memory program %s\n", (PI_CTRL & 2) ? "running: 4 MB board" : "did not start");
+	printf_("pi: memory program %s\n", (PI_CTRL & 4) ? "running: 64 MB" : (PI_CTRL & 2) ? "running: 4 MB" : "did not start");
 }
 
 static void amiga_reset(void)
@@ -725,7 +728,8 @@ static void draw_menu(void)
 			case MI_CHIPRAM: osd_item(l, IC_RAM, "Chip RAM", chipram_names[chipram], sel, 1); break;
 			case MI_EXTRAM:
 				// the Pi memory board, while its program is running, is 4 MB more
-				if (aga_build && (PI_CTRL & 2)) { snprintf_(v, sizeof(v), "%s + 4M Pi", extram_names[extram]); osd_item(l, IC_RAM, "Extra RAM", v, sel, 1); }
+				// (64 MB to a 68020, from a Pi program that has it; else 4 MB)
+				if (aga_build && (PI_CTRL & 2)) { snprintf_(v, sizeof(v), "%s +%s Pi", extram_names[extram], pi_64m() ? "64M" : "4M"); osd_item(l, IC_RAM, "Extra RAM", v, sel, 1); }
 				else osd_item(l, IC_RAM, "Extra RAM", extram_names[extram], sel, 1);
 				break;
 			case MI_CPU:     osd_item(l, IC_CPU, "CPU", aga_build ? cpu_names[cputype] : "68000 exact", sel, aga_build); break;
@@ -749,7 +753,7 @@ static void draw_menu(void)
 		else if (menu_sel <= MI_HD1) draw_footer(live_cd32 && menu_sel == MI_DF1 ? "Enter choose CD   Del eject" : "Enter choose   Del eject", 0);
 		else if (menu_sel == MI_EXTRAM && aga_build && !pending) {
 			// the Pi memory board's state, on the line it belongs to
-			if (PI_CTRL & 2)        draw_footer("Pi memory: running, 4 MB", 0);
+			if (PI_CTRL & 2)        draw_footer(pi_64m() ? "Pi memory: running, 64 MB" : "Pi memory: running, 4 MB", 0);
 			else if (pi_state == 2) draw_footer("Pi memory: stopped", 1);
 			else if (pi_state == 1) draw_footer("Pi memory: did not start", 1);
 			else                    draw_footer("Pi memory: no Pi console found", 0);

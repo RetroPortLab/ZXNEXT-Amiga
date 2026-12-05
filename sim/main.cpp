@@ -171,7 +171,7 @@ static Hdmi hdmi;
 // pi/piram.c (built with -DHOSTTEST) runs in its own thread against this
 // model of the BCM2835 GPIO block; the pins are resolved every clk_sys.
 extern "C" int piram_main(void);
-extern "C" { uint16_t pi_ram[2u * 1024 * 1024]; }
+extern "C" { uint16_t pi_ram[32u * 1024 * 1024]; }   // 64 MB, as pi/piram.c
 // as AlpineNext leaves the pins: kernel SPI on GPIO 7-11 (7/8 chip selects as
 // outputs, high; 9-11 ALT0), serial console on 14/15, and GPIO 25 driven
 // high by something else, which must not arm the bridge

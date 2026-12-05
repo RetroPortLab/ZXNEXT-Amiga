@@ -36,9 +36,17 @@
 // somewhere else, first ends the streams (one step), then goes as above; a
 // write to a word that is held here drops it.
 //
+// Pages.  The pins carry 21 address bits: 4 MB.  A program with more memory
+// (64 MB: 25 bits) keeps the upper bits as a page, set by an address step
+// (command 0) with the page number on the address pins and then a step with
+// command 3, in which nobody drives AD.  The bridge sends that only when an
+// access needs another page than the last one it sent; the streams go on
+// from one page into the next on their own.
+//
 // The FPGA drives nothing until the firmware has enabled the bridge and the
 // Pi program has announced itself (pulses on READY, then high: eight from a
-// program that knows single reads only, twelve with streams).  A step that
+// program that knows single reads only, twelve with streams, fifteen with
+// streams and 64 MB).  A step that
 // takes longer than about 2.4 s (the Pi program stopped; Linux on the Pi can
 // pause it now and then, for milliseconds or, rarely, much longer) ends the
 // access with $FFFF and turns the bridge off until the next reset.
@@ -53,7 +61,7 @@ module pi_bridge
 	// CPU side (toggle handshake, as the SRAM port)
 	input             req_t,
 	output reg        ack_t = 0,
-	input      [21:1] addr,         // within the 4 MB board
+	input      [25:1] addr,         // within the board: 64 MB, or 4 MB (A21:A1) with a program that has no pages
 	input             we,
 	input             u_n,
 	input             l_n,
@@ -62,6 +70,7 @@ module pi_bridge
 	output reg [15:0] rdata = 16'hFFFF,
 	input             enable,       // from the firmware: it has started the Pi program
 	output            present,      // Pi program running: offer the board
+	output            big,          // that program has 64 MB
 
 	// accelerator header
 	input      [27:0] pi_in,
@@ -89,18 +98,19 @@ reg  dead = 0;                       // timed out: off until reset
 // Twelve pulses or more: the program knows read streams.
 reg  [3:0] pulses = 0;
 reg [12:0] high_t = 0;
-reg        armed = 0, streams = 0;
+reg        armed = 0, streams = 0, pages = 0;
 always @(posedge clk) begin
 	if (!enable) begin pulses <= 0; high_t <= 0; armed <= 0; end
 	else begin
 		if (ready_s[1] & ~ready_s[2] & ~&pulses) pulses <= pulses + 1'd1;
 		if (!ready_s[2]) high_t <= 0;
 		else if (!high_t[12]) high_t <= high_t + 1'd1;
-		if (!armed && pulses[3] && high_t[12]) begin armed <= 1; streams <= (pulses >= 4'd12); end
+		if (!armed && pulses[3] && high_t[12]) begin armed <= 1; streams <= (pulses >= 4'd12); pages <= (pulses >= 4'd14); end
 	end
 end
 wire on   = enable & armed & ready_s[2] & ready_s[1] & ~dead;
 assign present = on;
+assign big     = pages;
 
 // ------------------------------------------------------------------ outputs
 reg [15:0] ad_o  = 0;
@@ -115,7 +125,7 @@ assign pi_oe  = on ? {{2{ad_oe}}, 2'b00, 8'hFF, 2'b00, {14{ad_oe}}} : 28'd0;
 // ------------------------------------------------------------------ steps
 localparam S_IDLE = 4'd0, S_ADDR = 4'd1, S_WDATA = 4'd2, S_RLATCH = 4'd3,
            S_RDATA = 4'd4, S_RREL = 4'd5, S_SETUP = 4'd6, S_STRM = 4'd7,
-           S_REL = 4'd8, S_PF = 4'd9, S_PLATCH = 4'd10;
+           S_REL = 4'd8, S_PF = 4'd9, S_PLATCH = 4'd10, S_PGA = 4'd11, S_PGC = 4'd12;
 
 reg  [3:0] st = S_IDLE, st_next = S_IDLE;
 reg  [3:0] setup = 0;
@@ -123,7 +133,8 @@ reg [25:0] tmo = 0;                  // 2^26 / 28.375 MHz = 2.4 s
 reg        cpu_op = 0;               // the steps in hand are the CPU's access
 reg        is_read = 0;
 reg [15:0] wd = 0;
-reg [21:1] a_q = 0;
+reg [25:1] a_q = 0;
+reg  [3:0] page_q = 0;              // the page the Pi program has (0 when it starts)
 reg  [1:0] cmd_q = 0;
 reg        cur = 0;                  // stream of the step in hand: 0 fetches, 1 data
 wire       acked = (ack_s[2] == req_o) && (ack_s[1] == req_o);
@@ -131,9 +142,9 @@ wire       acked = (ack_s[2] == req_o) && (ack_s[1] == req_o);
 // read streams
 reg        strm_on = 0;              // the Pi has AD: only stream steps and the ending step may follow
 reg  [1:0] pv = 0;                   // the Pi has a next address for the stream
-reg [21:1] ptr0 = 0, ptr1 = 0;       // and this is it
+reg [25:1] ptr0 = 0, ptr1 = 0;       // and this is it
 reg  [1:0] bv = 0;                   // a word of the stream is held here
-reg [21:1] ba0 = 0, ba1 = 0;         // its address
+reg [25:1] ba0 = 0, ba1 = 0;         // its address
 reg [15:0] bd0 = 0, bd1 = 0;
 
 wire pend = (req_t != ack_t);
@@ -149,9 +160,29 @@ task step(input [3:0] nxt);
 	end
 endtask
 
+// the address step of the access in hand, or first the step that sets its page
+task go(input [25:1] a, input [1:0] c);
+	begin
+		ad_oe <= 1;
+		if (pages && a[25:22] != page_q) begin
+			ad_o  <= {12'd0, a[25:22]};
+			ah_o  <= 5'd0;
+			cmd_o <= 2'b00;
+			step(S_PGA);
+		end
+		else begin
+			ad_o  <= a[16:1];
+			ah_o  <= a[21:17];
+			cmd_o <= c;
+			step(S_ADDR);
+		end
+	end
+endtask
+
 task stop;
 	begin
 		ad_oe   <= 0;
+		page_q  <= 0;
 		st      <= S_IDLE;
 		cpu_op  <= 0;
 		strm_on <= 0;
@@ -204,13 +235,7 @@ always @(posedge clk) begin
 					cmd_o <= 2'b00;            // end the streams: the Pi lets go of AD
 					step(S_REL);
 				end
-				else begin
-					ad_o  <= addr[16:1];
-					ah_o  <= addr[21:17];
-					cmd_o <= we ? {~u_n, ~l_n} : 2'b00;
-					ad_oe <= 1;
-					step(S_ADDR);
-				end
+				else go(addr, we ? {~u_n, ~l_n} : 2'b00);
 			end
 			else if (st == S_STRM && !pend) begin
 				// nothing to do: fetch the next word of a stream whose word has been taken
@@ -226,10 +251,17 @@ always @(posedge clk) begin
 		end
 		S_REL: if (acked) begin
 			strm_on <= 0;                  // the Pi has let go of AD: now the address
-			ad_o    <= a_q[16:1];
-			ah_o    <= a_q[21:17];
-			cmd_o   <= cmd_q;
-			ad_oe   <= 1;
+			go(a_q, cmd_q);
+		end
+		S_PGA: if (acked) begin
+			cmd_o <= 2'b11;                // this address is the page (AD stays the FPGA's)
+			step(S_PGC);
+		end
+		S_PGC: if (acked) begin
+			page_q <= a_q[25:22];
+			ad_o   <= a_q[16:1];
+			ah_o   <= a_q[21:17];
+			cmd_o  <= cmd_q;
 			step(S_ADDR);
 		end
 		S_ADDR: if (acked) begin

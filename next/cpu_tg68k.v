@@ -25,7 +25,8 @@ module cpu_tg68k
 	input       [1:0] cpucfg,       // 0 68000, 1 68010, 3 68020
 	input       [2:0] cachecfg,     // [0] turbo chip, [1] turbo kick, [2] data too
 	input             fastram_en,   // offer the 1 MB Zorro II board
-	input             pi_present,   // offer the 4 MB Pi memory board
+	input             pi_present,   // offer the Pi memory board
+	input             pi_big,       // 64 MB of it (Zorro III, to a 68020); else 4 MB (Zorro II)
 	input             bootrom,
 
 	// Minimig chip bus
@@ -53,7 +54,7 @@ module cpu_tg68k
 	// Pi memory board (pi_bridge), toggle handshake
 	output reg        pi_req_t = 0,
 	input             pi_ack_t,
-	output reg [21:1] pi_addr,
+	output reg [25:1] pi_addr,
 	output reg        pi_we,
 	output reg        pi_u_n,
 	output reg        pi_l_n,
@@ -156,11 +157,15 @@ wire cchip = turbochip_d & (cpustate == 2'b00 | dcache_d);
 wire ckick = turbokick_d;
 
 reg  z2ram_ena, piram_ena;
+reg  pi_is_z3;                                                                   // the Pi board was configured as Zorro III
+reg  [5:0] pi_base3;                                                            // its A31:A26 then
 reg  [3:0] pi_base;                                                             // A23:A20 of the Pi board: Kickstart puts a
                                                                                 // 4 MB board at $200000 or $600000, not on a 4 MB boundary
 wire [3:0] pi_off         = cpu_addr[23:20] - pi_base;                         // megabyte within the board
 wire sel_z2ram      = (cpu_addr[31:20] == 12'h002) && z2ram_ena;               // $200000-$2FFFFF
-wire sel_piram      = !cpu_addr[31:24] && pi_off[3:2] == 2'b00 && piram_ena;  // the 4 MB from its base
+wire pi_z3          = pi_big & cpucfg[1];                                       // offered as 64 MB, Zorro III
+wire sel_piram      = piram_ena && (pi_is_z3 ? cpu_addr[31:26] == pi_base3    // the 64 MB at its base
+                                             : (!cpu_addr[31:24] && pi_off[3:2] == 2'b00));   // or the 4 MB from its base
 wire sel_kickram    = !cpu_addr[31:24] && (&cpu_addr[23:19] || cpu_addr[23:19] == 5'b11100) && ckick && wr;
 wire sel_kicklower  = !cpu_addr[31:24] && (cpu_addr[23:18] == 6'b111110);
 wire sel_chipram    = !cpu_addr[31:21] && cchip;                               // $000000-$1FFFFF
@@ -199,13 +204,14 @@ end
 // One address serves reading and writing (single-port RAM): the CPU's, or
 // the sweep's during reset.
 localparam CB = 10;
-(* ram_style = "distributed" *) reg [29:0] cmem [0:(1 << CB) - 1];   // {held, A23:A11, word}
+(* ram_style = "distributed" *) reg [32:0] cmem [0:(1 << CB) - 1];   // {held, Zorro III Pi board, A25:A11, word}
+wire   [15:0] c_tag = {sel_piram & pi_is_z3, cpu_addr[25:11]};       // A25:A24 are 0 everywhere else
 reg  [CB-1:0] c_clr = 0;
 wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | pisel;
 wire [CB-1:0] c_a   = reset_n ? cpu_addr[CB:1] : c_clr;
-wire   [29:0] c_q   = cmem[c_a];
+wire   [32:0] c_q   = cmem[c_a];
 // answers only in 68020 turbo (dcache_d); it is kept up to date in every mode
-wire          c_hit = reset_n & dcache_d & c_sel & wr & c_q[29] & (c_q[28:16] == cpu_addr[23:11]);
+wire          c_hit = reset_n & dcache_d & c_sel & wr & c_q[32] & (c_q[31:16] == c_tag);
 // kept when it comes back from the SRAM or the Pi
 wire          c_fill_ram = ram_busy & (ram_ack_t == ram_req_t) & c_sel & ~pisel & wr;
 wire          c_fill_pi  = pi_busy  & (pi_ack_t  == pi_req_t)  & pisel & wr;
@@ -217,10 +223,10 @@ always @(posedge clk) begin
 	// is let on, the address is still the last access's
 	chit  <= c_hit & ~chit & ~ramready & ~piready & ~akready;
 	cdat  <= c_q[15:0];
-	if (~reset_n)        cmem[c_a] <= 30'd0;
-	else if (c_wr)       cmem[c_a] <= {~uds_in & ~lds_in, cpu_addr[23:11], cpu_dout};
-	else if (c_fill_ram) cmem[c_a] <= {1'b1, cpu_addr[23:11], ram_rdata};
-	else if (c_fill_pi)  cmem[c_a] <= {1'b1, cpu_addr[23:11], pi_rdata};
+	if (~reset_n)        cmem[c_a] <= 33'd0;
+	else if (c_wr)       cmem[c_a] <= {~uds_in & ~lds_in, c_tag, cpu_dout};
+	else if (c_fill_ram) cmem[c_a] <= {1'b1, c_tag, ram_rdata};
+	else if (c_fill_pi)  cmem[c_a] <= {1'b1, c_tag, pi_rdata};
 end
 
 // ------------------------------------------------------------------ SRAM path
@@ -256,7 +262,7 @@ always @(posedge clk) begin
 	if (~reset_n) pi_busy <= 0;
 	else if (~pi_busy) begin
 		if (pisel & ~piready & ~c_hit & ~chit) begin
-			pi_addr   <= {pi_off[1:0], cpu_addr[19:1]};
+			pi_addr   <= pi_is_z3 ? cpu_addr[25:1] : {4'd0, pi_off[1:0], cpu_addr[19:1]};
 			pi_we     <= ~wr;
 			pi_u_n    <= uds_in;
 			pi_l_n    <= lds_in;
@@ -281,13 +287,15 @@ reg  [1:0] autocfg_card;             // 0, 1, or 2 = done
 reg  [3:0] autocfg_data;
 reg [15:0] chipdout_i;
 wire       card_pi = (autocfg_card == 2'd1);
+wire       card_z3 = card_pi & pi_z3;
 
 always @(*) begin
 	autocfg_data = 4'b1111;
 	case (chip_addr[6:1])
-		6'h00: autocfg_data = 4'b1110;                       // Zorro II, add to free memory, no ROM
-		6'h01: autocfg_data = card_pi ? 4'b0111 : 4'b0101;   // 4 MB : 1 MB
-		6'h03: autocfg_data = card_pi ? 4'b1110 : 4'b1111;   // product 1 : 0 (inverted from here on)
+		6'h00: autocfg_data = card_z3 ? 4'b1010 : 4'b1110;   // Zorro III or II, add to free memory, no ROM
+		6'h01: autocfg_data = card_z3 ? 4'b0010 : card_pi ? 4'b0111 : 4'b0101;   // 64 MB (extended size) : 4 MB : 1 MB
+		6'h03: autocfg_data = card_z3 ? 4'b1101 : card_pi ? 4'b1110 : 4'b1111;   // product 2 : 1 : 0 (inverted from here on)
+		6'h04: autocfg_data = card_z3 ? 4'b0000 : 4'b1111;                       // Zorro III: memory, no shut-up, extended size
 		6'h08: autocfg_data = 4'b1110;                       // manufacturer 0x139C
 		6'h09: autocfg_data = 4'b1100;
 		6'h0A: autocfg_data = 4'b0110;
@@ -314,9 +322,16 @@ always @(posedge clk) begin
 		autocfg_card <= autocfg_card + 1'd1;   // a board that isn't there: the next one answers
 	end
 	else if (sel_autoconfig && ~chip_rw && ~chip_uds && old_uds) begin
-		if (chip_addr[6:1] == 6'h24) begin        // $E80048: base address (A23-A20) written
+		if (card_z3 && chip_addr[6:1] == 6'h22) begin   // $E80044: a Zorro III board's address (A31-A16) written
+			piram_ena    <= 1;
+			pi_is_z3     <= 1;
+			pi_base3     <= chip_din[15:10];           // a 64 MB board: A31-A26
+			autocfg_card <= autocfg_card + 1'd1;
+		end
+		else if (!card_z3 && chip_addr[6:1] == 6'h24) begin   // $E80048: a Zorro II board's address (A23-A20) written
 			if (card_pi) begin
 				piram_ena <= 1;
+				pi_is_z3  <= 0;
 				pi_base   <= chip_din[15:12];
 			end
 			else z2ram_ena <= 1;

@@ -60,13 +60,27 @@ check:	move.l	(%a0)+, %d2
 	bne	slowram
 	move.b	#0x20, 0x48(%a3)        // configure at $200000
 
-	// a second board: the Pi memory (4 MB Zorro II), when the Pi program
-	// answers.  $114 = $5A5A passed, $BAD5 failed, 0 no board.
+	// a second board: the Pi memory, when the Pi program answers: 64 MB
+	// Zorro III (configured at $40000000) or 4 MB Zorro II (at $600000).
+	// %d7 its address, %d3 its size.  $114 = $5A5A passed, $BAD5 failed,
+	// 0 no board.
 	lea	0x114, %a1
 	move.w	#0, (%a1)
 	move.w	(%a3), %d0
 	and.w	#0xF000, %d0
-	move.w	#0xE000, %d1
+	move.w	#0xA000, %d1
+	cmp.w	%d1, %d0                // Zorro III memory board?
+	bne	piz2
+	move.w	2(%a3), %d0
+	and.w	#0x7000, %d0
+	move.w	#0x2000, %d1
+	cmp.w	%d1, %d0                // size 64 MB (extended)
+	bne	nopi
+	move.w	#0x4000, 0x44(%a3)      // configure at $40000000, where Kickstart puts it
+	move.l	#0x40000000, %d7
+	move.l	#0x4000000, %d3
+	bra	pigo
+piz2:	move.w	#0xE000, %d1
 	cmp.w	%d1, %d0
 	bne	nopi
 	move.w	2(%a3), %d0
@@ -75,37 +89,40 @@ check:	move.l	(%a0)+, %d2
 	cmp.w	%d1, %d0                // size 4 MB
 	bne	nopi
 	move.b	#0x60, 0x48(%a3)        // configure at $600000, where Kickstart puts it after a 1 MB board
-	lea	0x600000, %a0
+	move.l	#0x600000, %d7
+	move.l	#0x400000, %d3
+pigo:	move.l	%d7, %a0
 	move.w	#0x1234, (%a0)
 	move.l	#2, %d2                 // address lines: a word at each power of two
 	move.w	#0x100, %d6
 piw:	move.l	%d2, %d0
-	add.l	#0x600000, %d0
+	add.l	%d7, %d0
 	move.l	%d0, %a3
 	add.w	#1, %d6
 	move.w	%d6, (%a3)
 	add.l	%d2, %d2
-	move.l	#0x400000, %d1
-	cmp.l	%d1, %d2
+	cmp.l	%d3, %d2
 	bne	piw
 	move.l	#2, %d2
 	move.w	#0x100, %d6
 pir:	move.l	%d2, %d0
-	add.l	#0x600000, %d0
+	add.l	%d7, %d0
 	move.l	%d0, %a3
 	add.w	#1, %d6
 	move.w	(%a3), %d1
 	cmp.w	%d1, %d6
 	bne	pifail
 	add.l	%d2, %d2
-	move.l	#0x400000, %d1
-	cmp.l	%d1, %d2
+	cmp.l	%d3, %d2
 	bne	pir
 	move.w	(%a0), %d0
 	move.w	#0x1234, %d1
 	cmp.w	%d1, %d0
 	bne	pifail
-	lea	0x9FFFFC, %a3           // long word at the top, then bytes
+	move.l	%d7, %d0                // long word at the top, then bytes
+	add.l	%d3, %d0
+	sub.l	#4, %d0
+	move.l	%d0, %a3
 	move.l	#0x13579BDF, %d5
 	move.l	%d5, (%a3)
 	move.b	#0x66, 1(%a3)
@@ -115,14 +132,18 @@ pir:	move.l	%d2, %d0
 	cmp.l	%d1, %d0
 	bne	pifail
 	// read streams: 64 words in a row, written then read back
-	lea	0x700000, %a3
+	move.l	%d7, %d0
+	add.l	#0x100000, %d0
+	move.l	%d0, %a3
 	move.w	#64, %d2
 	move.w	#0x4000, %d6
 pisw:	move.w	%d6, (%a3)+
 	add.w	#0x0101, %d6
 	sub.w	#1, %d2
 	bne	pisw
-	lea	0x700000, %a3
+	move.l	%d7, %d0
+	add.l	#0x100000, %d0
+	move.l	%d0, %a3
 	move.w	#64, %d2
 	move.w	#0x4000, %d6
 pisr:	move.w	(%a3)+, %d0
@@ -133,7 +154,9 @@ pisr:	move.w	(%a3)+, %d0
 	sub.w	#1, %d2
 	bne	pisr
 	// the word after one just read is fetched ahead: a write to it must win
-	lea	0x700000, %a3
+	move.l	%d7, %d0
+	add.l	#0x100000, %d0
+	move.l	%d0, %a3
 	move.w	(%a3)+, %d0
 	move.w	#201, %d2
 piwt:	sub.w	#1, %d2
@@ -152,7 +175,9 @@ piwt:	sub.w	#1, %d2
 	// code run from the Pi memory with its data there too (both streams,
 	// writes between the reads): the same routine from ROM gives the answer
 	lea	pisub(%pc), %a4
-	lea	0x780000, %a3
+	move.l	%d7, %d0
+	add.l	#0x180000, %d0
+	move.l	%d0, %a3
 	move.w	#(pisubend-pisub)/2, %d2
 pisc:	move.w	(%a4)+, (%a3)+
 	sub.w	#1, %d2
@@ -161,14 +186,18 @@ pisc:	move.w	(%a4)+, (%a3)+
 	bra	pisub
 pir1:	move.l	%d0, %d5
 	lea	pir2(%pc), %a6
-	lea	0x780000, %a3
+	move.l	%d7, %d0
+	add.l	#0x180000, %d0
+	move.l	%d0, %a3
 	jmp	(%a3)
 pir2:	move.l	%d5, %d1
 	cmp.l	%d1, %d0
 	bne	pifail
 	move.w	#0x5A5A, (%a1)
 	bra	nopi
-pisub:	lea	0x700000, %a3
+pisub:	move.l	%d7, %d1
+	add.l	#0x100000, %d1
+	move.l	%d1, %a3
 	move.l	#0, %d0
 	move.w	#48, %d2
 pisl:	move.w	(%a3)+, %d1

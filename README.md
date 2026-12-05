@@ -1,18 +1,25 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.35.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.36.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.35; a release zip may be a version or two behind it).
+(the source here is 0.12.36; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.36:** 64 MB of Pi memory (AGA core, 68020 or 68020 turbo). The Pi board is
+now a 64 MB Zorro III board, which Kickstart puts at $40000000, with the 1 MB fast RAM
+still in front of it: 2 MB chip + 65 MB fast. The menu's Extra RAM line says `+64M Pi`.
+As 68000 or 68010, which cannot reach it, the board is the 4 MB one as before. The Pi
+needs 64 MB free (a Pi Zero has 512 MB). The memory is as slow as before per word; the
+cache and the read streams are what make it usable.
 
 **New in 0.12.35:** more memory slots for the CPU. In a 7 MHz cycle that the chipset does
 not use, the memory controller now takes a CPU access at three more points, not only at
@@ -278,7 +285,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | Kickstart | Pick a Kickstart by hand |
 | Chipset | OCS, ECS, AGA, CD32 (AGA and CD32 on the AGA core only) |
 | Chip RAM | 512K, 1M, 1.5M, 2M |
-| Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). `+ 4M Pi` is added while the [Pi memory](#pi-memory) board is running; select the line to see the Pi's state at the bottom |
+| Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). `+64M Pi` (or `+4M Pi`) is added while the [Pi memory](#pi-memory) board is running; select the line to see the Pi's state at the bottom |
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo (turbo: chip RAM data on the fast path, and the cache) |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
 | Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), buttons as keys |
@@ -488,7 +495,7 @@ are on until the menu software starts, then follow the **Status boxes** video op
 ## Limits and coming soon
 
 - **CPU:** the AGA core's 68020 isn't cycle exact; use the A500 core for timing-sensitive demos and games.
-- **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core). With the Pi, the AGA core adds 4 MB of (slower) fast RAM.
+- **Memory:** 4 MB in total: at most 2 MB chip + 1 MB fast (A1200), or 1 MB chip + 1 MB slow (A500 core). With the Pi, the AGA core adds 64 MB of (slower) fast RAM.
 - **HDMI:** 576p (PAL) or 480p (NTSC) only, with no scaling to 720p or 1080p. Programmable-beam screen modes (DblPAL, Multiscan, Euro72) are sent at their own timing on HDMI and VGA, which the monitor must accept.
 - **CD images:** CHD isn't supported directly; convert to `.cue`/`.bin`.
 - **Archives:** `.lha` files must be unpacked onto a hard disk image on a PC.
@@ -534,14 +541,15 @@ copy `fw/build/fw.hex` to `fw/fw.hex`.
 
 ## Pi memory
 
-On the AGA core, a Next with the Raspberry Pi Zero accelerator fitted gets 4 MB more
-fast RAM, kept in the Pi's own memory:
+On the AGA core, a Next with the Raspberry Pi Zero accelerator fitted gets 64 MB more
+fast RAM (4 MB as 68000 or 68010), kept in the Pi's own memory:
 
 - **Nothing to set up.** With AlpineNext or NextPi on the Pi's card (as the Next ships),
   the core starts a small program on the Pi each time it boots: it logs in on the Pi's
   serial console (AlpineNext's default root / nextpi) and types the program in (base64),
   into `/ram` or `/tmp`. A changed root password stops this. This takes about a second. The Amiga
-  then sees a second Zorro II board, 4 MB at $600000, after the 1 MB one.
+  then sees a second board after the 1 MB one: 64 MB, Zorro III, at $40000000 (as 68000
+  or 68010: 4 MB, Zorro II, at $600000).
 - **Slower than the other RAM.** Each access goes over the Pi's GPIO pins and waits for
   the Pi, many times slower than the 1 MB board; words read one after another are faster
   (the Pi sends them on ahead). AmigaOS uses the 1 MB board
@@ -551,7 +559,7 @@ fast RAM, kept in the Pi's own memory:
   off, and it takes over the pins of AlpineNext's SPI link (GPIO 7-11) and of NextPi's audio. Switch the Next off and on again before
   using NextPi features (TZX loading, SID music) in the Spectrum core.
 - **No Pi, or no NextPi console:** the core carries on without it (2 MB chip + 1 MB fast).
-- **Is it running?** The menu's Extra RAM line shows `+ 4M Pi`, and the bar at the bottom gives the Pi's state when that line is selected.
+- **Is it running?** The menu's Extra RAM line shows `+64M Pi` (or `+4M Pi`), and the bar at the bottom gives the Pi's state when that line is selected.
 - The serial console must be at NextPi's normal 115,200 baud (not changed with `.pisend -U`).
 - **A Pi card of its own** works too: copy `pi/sdcard/` onto a FAT32 card for the Pi
   (a bare-metal build that starts at power-on, no NextPi).
@@ -579,7 +587,7 @@ next/          Next-specific parts written for this port:
   hdmi_576p.v       720x576p50 / 720x480p60 / own-timing HDMI from its own PLLs, line buffer, Next-style serialiser
   hdmi/hdmi_tx.sv   HDMI transmitter with audio (packets from hdl-util/hdmi)
   host_ide.v        Gayle IDE registers on the control CPU's host port
-  pi_bridge.v       the Pi Zero as a 4 MB Zorro II memory board, over its GPIO pins
+  pi_bridge.v       the Pi Zero as a memory board (64 MB Zorro III, or 4 MB Zorro II), over its GPIO pins
   next_io.v         membrane keyboard, joysticks and Mega Drive pads, PS/2, sigma-delta audio
   osd.v             MiSTer's OSD
 fw/            control CPU firmware: SD card + FatFs, Kickstart loading, ADF

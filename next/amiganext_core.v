@@ -146,6 +146,7 @@ cpu_tg68k cpu
 	.cachecfg   (cachecfg),
 	.fastram_en (|{memcfg[6], memcfg[5:4]}),
 	.pi_present (pi_present),
+	.pi_big     (pi_big),
 	.pi_req_t   (pi_req_t),
 	.pi_ack_t   (pi_ack_t),
 	.pi_addr    (pi_addr),
@@ -187,7 +188,8 @@ cpu_tg68k cpu
 );
 
 wire        pi_present, pi_req_t, pi_ack_t, pi_we, pi_u_n, pi_l_n, pi_fetch;
-wire [21:1] pi_addr;
+wire [25:1] pi_addr;
+wire        pi_big;
 wire [15:0] pi_wdata, pi_rdata;
 wire [27:0] br_out, br_oe;
 
@@ -206,6 +208,7 @@ pi_bridge pi_bridge
 	.rdata   (pi_rdata),
 	.enable  (pi_enable),
 	.present (pi_present),
+	.big     (pi_big),
 	.pi_in   (pi_in),
 	.pi_out  (br_out),
 	.pi_oe   (br_oe)
@@ -264,6 +267,7 @@ cd32 cd32
 `else
 localparam AGA_BUILD = 1'b0;
 wire   pi_present = 1'b0;
+wire   pi_big = 1'b0;
 assign pi_out    = 28'd0;
 assign pi_oe     = 28'd0;
 assign nmi_addr  = 32'd0;
@@ -583,7 +587,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.uart_tx        (soc_uart_tx),
 	.pi_uart        (pi_uart),
 	.pi_enable      (pi_enable),
-	.pi_status      ({pi_present, pi_txd_s[1]}),
+	.pi_status      ({pi_big, pi_present, pi_txd_s[1]}),
 	.fdd_led        (fdd_led),
 	.aga_build      (AGA_BUILD),
 	.post_code      (post_code),

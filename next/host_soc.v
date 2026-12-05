@@ -61,7 +61,7 @@ module host_soc #(
 	output reg  [7:0] misc = 0,      // [0] scanlines, [1] VGA 50 Hz only, ...
 	output reg        pi_uart = 0,   // the UART goes to the Pi's serial console
 	output reg        pi_enable = 0, // the Pi memory bridge may arm (the Pi program has been started)
-	input       [1:0] pi_status,     // [0] Pi serial TX idle high (a Pi is there), [1] Pi memory program running
+	input       [2:0] pi_status,     // [0] Pi serial TX idle high (a Pi is there), [1] Pi memory program running, [2] with 64 MB
 
 	// SRAM test port (A500 build, while the Amiga is halted)
 	output reg        tst_req_t = 0,
@@ -347,7 +347,7 @@ always @(posedge clk) begin
 				6'h18: begin mem_rdata_io <= bout; bout_v <= 0; end
 				6'h1A: mem_rdata_io <= {10'd0, joy_raw};
 				6'h1C: mem_rdata_io <= {31'd0, |bcrc};          // 1 = the last burst failed its CRC
-				6'h1D: mem_rdata_io <= {30'd0, pi_status};
+				6'h1D: mem_rdata_io <= {29'd0, pi_status};
 				default: mem_rdata_io <= 32'd0;
 			endcase
 			io_ack <= 1;
