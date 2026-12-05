@@ -51,6 +51,33 @@ check:	move.l	(%a0)+, %d2
 	cmp.b	%d3, %d2
 	bne	chipfail
 
+	// the blitter writes chip RAM behind the CPU: a word the CPU has read
+	// (and, in 68020 turbo, holds in its cache) must read as the blitter left it
+	lea	0x3000, %a0
+	move.w	#0x1111, (%a0)
+	move.w	(%a0), %d2
+	move.w	(%a0), %d2
+	move.w	#0x8240, 0x96(%a5)      // DMACON: blitter DMA on
+	move.w	#0x01F0, 0x40(%a5)      // BLTCON0: D = A, D alone in use
+	move.w	#0, 0x42(%a5)
+	move.l	#0xFFFFFFFF, 0x44(%a5)  // first and last word masks
+	move.l	#0x3000, 0x54(%a5)      // BLTDPT
+	move.w	#0, 0x66(%a5)           // BLTDMOD
+	move.w	#0xB1D7, 0x74(%a5)      // BLTADAT
+	move.w	#0x0041, 0x58(%a5)      // BLTSIZE: one line of one word, and go
+	move.w	#40, %d0
+blw0:	sub.w	#1, %d0
+	bne	blw0
+blw:	move.w	2(%a5), %d2             // DMACONR: blitter busy
+	and.w	#0x4000, %d2
+	bne	blw
+	move.w	(%a0), %d2
+	move.w	#0xB1D7, %d0
+	cmp.w	%d2, %d0
+	bne	chipfail
+	move.w	2(%a0), %d2             // and the word after it is as it was
+	move.w	#0x0240, 0x96(%a5)      // blitter DMA off
+
 	// extra RAM: a 1 MB Zorro II fast RAM board (AGA build) or slow RAM
 	lea	0xE80000, %a3
 	move.w	(%a3), %d0

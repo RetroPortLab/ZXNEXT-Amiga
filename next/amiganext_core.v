@@ -130,6 +130,10 @@ wire [15:0] cdda_l, cdda_r;
 wire        soc_uart_tx, pi_uart, pi_enable, pi_want64;
 wire  [3:0] pi_setup, pi_latch;     // control CPU UART, and whether it goes to the Pi
 
+// the chip bus (declared here: the CPU's cache watches its writes)
+wire [23:1] ram_address;
+wire        _ram_bhe, _ram_ble, _ram_we, _ram_oe;
+
 `ifdef AMIGA_AGA
 localparam AGA_BUILD = 1'b1;
 
@@ -145,6 +149,8 @@ cpu_tg68k cpu
 	.c1         (c1),
 	.cpucfg     (cpucfg),
 	.cachecfg   (cachecfg),
+	.snoop_wr   (~_ram_we & (~_ram_bhe | ~_ram_ble) & (ram_address[22:21] == 2'b00)),
+	.snoop_addr (ram_address[10:1]),
 	.fastram_en (|{memcfg[6], memcfg[5:4]}),
 	.pi_present (pi_present),
 	.pi_big     (pi_big & pi_want64),
@@ -338,8 +344,6 @@ assign io_dout = io_fpga ? mm_io_dout : ide_io_dout;
 
 // ------------------------------------------------------------------ Minimig
 wire [15:0] ram_data, ramdata_in;
-wire [23:1] ram_address;
-wire        _ram_bhe, _ram_ble, _ram_we, _ram_oe;
 wire        hs_n, vs_n, hblank, vblank;
 wire  [7:0] red, green, blue;
 wire [14:0] ldata, rdata;

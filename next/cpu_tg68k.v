@@ -65,6 +65,10 @@ module cpu_tg68k
 	output reg [31:0] nmi_addr,
 
 	// CD32 Akiko at $B80000 (registers answered in one cycle, as MiSTer's fastchip)
+	// a write to chip RAM on the chip bus (blitter, disk, the CPU's own slow path)
+	input             snoop_wr,
+	input      [10:1] snoop_addr,
+
 	input             cd32_en,
 	output reg        ak_cs = 0,      // one clk per CPU access
 	output            ak_rd,
@@ -94,8 +98,8 @@ reg         ram_busy = 0;
 reg         pi_busy = 0;
 
 wire cpu_req = (cpustate != 2'b01);
-wire hit1;                                    // a read answered in its first clock (see the cache)
-wire clkena  = ~cpu_req | chipready | ramready | akready | piready | chit | hit1;
+wire hit1, hit2;                              // a read answered in its first clock (see the cache)
+wire clkena  = ~cpu_req | chipready | ramready | akready | piready | chit | hit1 | hit2;
 wire adv_mem = cpu_req & clkena;              // the CPU leaves a memory access with this clock
 
 TG68KdotC_Kernel
@@ -194,8 +198,13 @@ end
 
 // ------------------------------------------------------------------ cache
 // 1024 words, direct mapped, in distributed RAM (the block RAM is all in
-// use), for what only this CPU can change: Kickstart, the 1 MB fast RAM and
-// the Pi memory.  Not chip RAM: the blitter and the disk write there.
+// use), for Kickstart, the 1 MB fast RAM, the Pi memory and chip RAM.
+//
+// Chip RAM is also written from the chip bus, by the blitter and the disk
+// and by this CPU when it is not on the fast path.  Every such write drops
+// what is held at its place (cv, one bit a word, with a write port of its
+// own); a word read from the SRAM while such a write goes by is not kept.
+// On a CD32 chip RAM is not held: its CD reads into chip RAM past the chip bus.
 //
 // A read that is not held goes to the SRAM or the Pi as before and is kept
 // when it comes back.  In 68020 turbo a read that is held is answered in the next clock:
@@ -218,15 +227,25 @@ localparam CB = 10;
 wire   [15:0] c_tag = {sel_piram & pi_is_z3, cpu_addr[25:11]};       // A25:A24 are 0 everywhere else
 reg  [CB-1:0] c_clr = 0;
 wire          pirom = sel_piram & pi_is_z3 & (cpu_addr[25:6] == 20'd1);   // the 64 MB board's ROM: not held here
-wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | (pisel & ~pirom);
+wire          c_chip = cpu_req & ~sel_nmi_vector & sel_chipram & ~cd32_en;
+wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | c_chip | (pisel & ~pirom);
 wire [CB-1:0] c_idx = cpu_addr[CB:1];
 wire          c_seq = (cpustate == 2'b00) | longword;               // the next word follows this one
 reg    [31:0] nfa;                                                  // the address after the last fetch
 reg    [15:0] nf_tag;
 reg           nf_ok;
 wire [CB-1:0] c_la  = c_seq ? c_idx + 1'd1 : nfa[CB:1];             // the word looked ahead at
-wire [CB-1:0] c_a   = ~reset_n ? c_clr : adv_mem ? c_la : c_idx;
-wire   [32:0] c_q   = cmem[c_a];
+reg    [31:0] nda;                                                  // the address after the last data read
+reg    [15:0] nd_tag;
+reg           nd_ok;
+wire          c_idle = ~cpu_req;                                    // no access: the RAM looks ahead at the data
+wire [CB-1:0] c_a   = ~reset_n ? c_clr : adv_mem ? c_la : c_idle ? nda[CB:1] : c_idx;
+wire   [32:0] c_qr  = cmem[c_a];
+// chip RAM words: held only while no chip bus write has gone by
+(* ram_style = "distributed" *) reg cv [0:(1 << CB) - 1];
+wire          c_qchip = ~|c_qr[31:26];                              // the entry is a chip RAM word (A25:A21 and the Pi bit 0)
+wire          cv_q  = cv[c_a];
+wire   [32:0] c_q   = {c_qr[32] & (~c_qchip | cv_q), c_qr[31:0]};
 // answers only in 68020 turbo (dcache_d); it is kept up to date in every mode
 wire          c_hit = reset_n & dcache_d & c_sel & wr & c_q[32] & (c_q[31:16] == c_tag);
 // kept when it comes back from the SRAM or the Pi
@@ -247,6 +266,21 @@ wire   [31:0] c_next = {cpu_addr[31:1] + 1'd1, 1'b0};
 wire          c_nok  = c_sel & ~&c_idx & ~(sel_piram & pi_is_z3 & (cpu_addr[25:7] == 19'd0));
 assign        hit1   = reset_n & dcache_d & p_ok & nq[32] & (nq[31:16] == p_tag)
                      & cpu_req & wr & (cpu_addr == pa) & ~sel_nmi_vector;
+// a second word waits: the one after the last data read, looked at in a clock
+// with no access.  It stays good until something held is changed.
+reg    [31:0] pa2;
+reg    [32:0] nq2;
+reg    [15:0] p2_tag;
+reg           p2_ok;
+assign        hit2   = reset_n & dcache_d & p2_ok & nq2[32] & (nq2[31:16] == p2_tag)
+                     & cpu_req & wr & (cpu_addr == pa2) & ~sel_nmi_vector;
+// a chip bus write while a chip RAM word is on its way from the SRAM
+reg           fill_dirty;
+wire          cv_set = (c_wr | c_fill_ram) & c_chip;
+// what a chip RAM word is written as: not held if a chip bus write takes cv's
+// write port in this clock, or went by while the word was read
+wire          c_wv   = c_keep & ~(c_chip & snoop_wr);
+wire          c_fv   = ~(c_chip & (snoop_wr | fill_dirty));
 
 always @(posedge clk) begin
 	c_clr <= c_clr + 1'd1;
@@ -254,6 +288,19 @@ always @(posedge clk) begin
 	// is let on, the address is still the last access's and the RAM looks ahead
 	chit  <= c_hit & ~clkena;
 	cdat  <= c_q[15:0];
+	if (snoop_wr)                      cv[snoop_addr] <= 1'b0;
+	else if (cv_set)                   cv[c_a] <= c_wr ? c_keep : ~fill_dirty;      // (as c_wv and c_fv: no snoop in this clock)
+	if (~ram_busy)                     fill_dirty <= 0;
+	else if (snoop_wr & (snoop_addr == c_idx)) fill_dirty <= 1;
+
+	if (~reset_n) begin p2_ok <= 0; nd_ok <= 0; end
+	else begin
+		if (c_idle & nd_ok) begin nq2 <= c_q; pa2 <= nda; p2_tag <= nd_tag; p2_ok <= 1; end
+		if (adv_mem & wr & (cpustate == 2'b10)) begin nda <= c_next; nd_tag <= c_tag; nd_ok <= c_nok; end
+		if (c_wr | c_fill_ram | c_fill_pi) p2_ok <= 0;
+		if (snoop_wr & ~|p2_tag[15:10])    p2_ok <= 0;      // (a chip RAM word)
+	end
+
 	if (~reset_n) begin p_ok <= 0; nf_ok <= 0; end
 	else if (adv_mem) begin
 		nq    <= c_q;
@@ -263,9 +310,10 @@ always @(posedge clk) begin
 		if (cpustate == 2'b00) begin nfa <= c_next; nf_tag <= c_tag; nf_ok <= c_nok; end
 	end
 	else if (cpu_req) p_ok <= 0;         // an access that waits may change what is held
+	if (snoop_wr & ~|p_tag[15:10]) p_ok <= 0;
 	if (~reset_n)        cmem[c_a] <= 33'd0;
-	else if (c_wr)       cmem[c_a] <= {c_keep, c_tag, uds_in ? c_q[15:8] : cpu_dout[15:8], lds_in ? c_q[7:0] : cpu_dout[7:0]};
-	else if (c_fill_ram) cmem[c_a] <= {1'b1, c_tag, ram_rdata};
+	else if (c_wr)       cmem[c_a] <= {c_wv, c_tag, uds_in ? c_q[15:8] : cpu_dout[15:8], lds_in ? c_q[7:0] : cpu_dout[7:0]};
+	else if (c_fill_ram) cmem[c_a] <= {c_fv, c_tag, ram_rdata};
 	else if (c_fill_pi)  cmem[c_a] <= {1'b1, c_tag, pi_rdata};
 end
 
@@ -276,7 +324,7 @@ always @(posedge clk) begin
 	ramready <= 0;
 	if (~reset_n) ram_busy <= 0;
 	else if (~ram_busy) begin
-		if (ramsel & ~ramready & ~c_hit & ~chit & ~hit1) begin
+		if (ramsel & ~ramready & ~c_hit & ~chit & ~hit1 & ~hit2) begin
 			ram_addr  <= {cpu_addr[23:19], cpu_addr[18] | (sel_kicklower & bootrom), cpu_addr[17:1]};
 			ram_fast  <= sel_z2ram;
 			ram_we    <= ~wr;
@@ -346,7 +394,7 @@ always @(posedge clk) begin
 	piready <= 0;
 	if (~reset_n) pi_busy <= 0;
 	else if (~pi_busy) begin
-		if (pisel & ~piready & ~c_hit & ~chit & ~hit1) begin
+		if (pisel & ~piready & ~c_hit & ~chit & ~hit1 & ~hit2) begin
 			pi_addr   <= pi_is_z3 ? cpu_addr[25:1] : {4'd0, pi_off[1:0], cpu_addr[19:1]};
 			pi_we     <= ~wr;
 			pi_u_n    <= uds_in;
@@ -394,7 +442,7 @@ end
 wire card_on        = (autocfg_card == 2'd0) ? fastram_en : card_pi ? pi_present : 1'b0;
 wire sel_autoconfig = card_on && chip_addr[23:16] == 8'hE8;   // $E80000
 
-assign cpu_din = hit1 ? nq[15:0] : chit ? cdat : ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
+assign cpu_din = hit1 ? nq[15:0] : hit2 ? nq2[15:0] : chit ? cdat : ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
 
 reg old_uds;
 always @(posedge clk) begin
