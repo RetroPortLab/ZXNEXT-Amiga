@@ -70,7 +70,16 @@ module akiko #(parameter NATIVE_CD32 = 0)
 
 	input             hps_subcode_push,
 	input       [7:0] hps_subcode_byte,
-	input             hps_subcode_done
+	input             hps_subcode_done,
+
+	// AmigaNext: the sector buffer (8192 x 16) is outside, in block RAM that
+	// the CPU's cache has when the machine is not a CD32.  It answers a read a
+	// clock after the address.
+	output            sb_we,
+	output     [12:0] sb_waddr,
+	output     [15:0] sb_wdata,
+	output     [12:0] sb_raddr,
+	input      [15:0] sb_rdata
 );
 
 localparam [31:0] INTENA_MASK     = 32'hff000000;
@@ -186,9 +195,9 @@ if (NATIVE_CD32) begin : g_cd
 
 	//
 	//
-	(* ram_style = "block" *) reg [15:0] sector_buffer [8192];
-	// AmigaNext: written in its own block so Vivado maps it to block RAM
-	always @(posedge clk) if (!reset && sec_w_we && !enable_rising) sector_buffer[sec_w_addr] <= sec_w_din;
+	assign sb_we    = !reset && sec_w_we && !enable_rising;
+	assign sb_waddr = sec_w_addr;
+	assign sb_wdata = sec_w_din;
 	reg [10:0] sec_wr_ptr;
 	reg  [1:0] sec_wr_slot;
 	reg  [1:0] sec_rd_slot;
@@ -350,12 +359,10 @@ if (NATIVE_CD32) begin : g_cd
 		if (reset) pbx_addr <= 24'h0;
 		else       pbx_addr <= pbx_addr_c;
 	end
-	reg [15:0] sector_rd_w;
+	assign sb_raddr = {sec_rd_slot, pbx_byte_idx[11:1]};
+	wire [15:0] sector_rd_w = sb_rdata;
 	reg        sector_rd_hi;
-	always @(posedge clk) begin
-		sector_rd_w  <= sector_buffer[{sec_rd_slot, pbx_byte_idx[11:1]}];
-		sector_rd_hi <= pbx_byte_idx[0];
-	end
+	always @(posedge clk) sector_rd_hi <= pbx_byte_idx[0];
 	wire  [7:0] sector_rd_q = sector_rd_hi ? sector_rd_w[15:8] : sector_rd_w[7:0];
 	wire [7:0]  sector_byte_at_idx = (pbx_byte_idx <  12'd3   ) ? 8'h00 :
 	                                 (pbx_byte_idx == 12'd3   ) ? {3'b000, pbx_cnt} :

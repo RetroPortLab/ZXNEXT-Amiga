@@ -59,7 +59,7 @@ RUNARG=""
 if [ -n "$AGA" ]; then
   # A1200 build: TG68K (converted from VHDL with GHDL) instead of fx68k
   if [ ! -f build/tg68k.v ] || [ -n "$(find $ROOT/rtl/tg68k $ROOT/tools/tg68k_verilog.sh -newer build/tg68k.v)" ]; then $ROOT/tools/tg68k_verilog.sh build/tg68k.v; fi
-  CPU="$ROOT/next/cpu_tg68k.v build/tg68k.v $ROOT/next/cd32.v $(ls $ROOT/rtl/cd32/*.v)"
+  CPU="$ROOT/next/cpu_tg68k.v build/tg68k.v $ROOT/next/cd32.v $ROOT/next/cache_ram.v $(ls $ROOT/rtl/cd32/*.v)"
   SIMDEFS="$SIMDEFS -DAMIGA_AGA -DTG68K_FIXED_GENERICS"
   RUNARG=aga
 fi

@@ -67,7 +67,14 @@ module cpu_tg68k
 	// CD32 Akiko at $B80000 (registers answered in one cycle, as MiSTer's fastchip)
 	// a write to chip RAM on the chip bus (blitter, disk, the CPU's own slow path)
 	input             snoop_wr,
-	input      [10:1] snoop_addr,
+	input      [12:1] snoop_addr,
+
+	// the cache's words: 4096 x 36 of block RAM, answered a clock after it is asked
+	input             cache_on,       // the RAM is the cache's (not a CD32)
+	output     [11:0] cm_addr,
+	output            cm_we,
+	output     [35:0] cm_din,
+	input      [35:0] cm_q,
 
 	input             cd32_en,
 	output reg        ak_cs = 0,      // one clk per CPU access
@@ -92,14 +99,13 @@ reg         chipready;
 reg         ramready;
 reg         akready;
 reg         piready;
-reg         chit = 0;           // one clk_sys: the cache answers this access
-reg  [15:0] cdat;
 reg         ram_busy = 0;
 reg         pi_busy = 0;
 
 wire cpu_req = (cpustate != 2'b01);
-wire hit1, hit2, hitr;                        // a read answered in its first clock (see the cache)
-wire clkena  = ~cpu_req | chipready | ramready | akready | piready | chit | hit1 | hit2 | hitr;
+wire hit1, hitr;                              // a read answered in its first clock (see the cache)
+wire c_hit;                                   // or in its second
+wire clkena  = ~cpu_req | chipready | ramready | akready | piready | c_hit | hit1 | hitr;
 wire adv_mem = cpu_req & clkena;              // the CPU leaves a memory access with this clock
 
 TG68KdotC_Kernel
@@ -197,8 +203,9 @@ always @(posedge clk) begin
 end
 
 // ------------------------------------------------------------------ cache
-// 1024 words, direct mapped, in distributed RAM (the block RAM is all in
-// use), for Kickstart, the 1 MB fast RAM, the Pi memory and chip RAM.
+// 4096 words, direct mapped, for Kickstart, the 1 MB fast RAM, the Pi memory
+// and chip RAM.  The words are in block RAM that the CD32's sector buffer
+// uses on a CD32 (cm_*, in the core): a CD32 has no cache (cache_on is 0).
 //
 // Chip RAM is also written from the chip bus, by the blitter and the disk
 // and by this CPU when it is not on the fast path.  Every such write drops
@@ -206,25 +213,23 @@ end
 // own); a word read from the SRAM while such a write goes by is not kept.
 // On a CD32 chip RAM is not held: its CD reads into chip RAM past the chip bus.
 //
-// A read that is not held goes to the SRAM or the Pi as before and is kept
-// when it comes back.  In 68020 turbo a read that is held is answered in the next clock:
-// two clocks (70 ns) for the access in place of the SRAM's four or the
-// Pi's many.  A write of a whole word is kept as it goes out; a write of one
-// byte changes that byte of a word that is held.  Everything is dropped while the Amiga is in reset
-// (a new Kickstart, a restarted Pi program).
-//
-// One address serves reading and writing (single-port RAM): the CPU's, or
-// the sweep's during reset.
+// Block RAM answers a clock after it is asked.  A read that is not held
+// goes to the SRAM or the Pi and is kept when it comes back.  In 68020
+// turbo the RAM is asked in a read's first clock and answers in the
+// second: two clocks for a word that is held, and a word that is not held
+// starts for the SRAM or the Pi then.  A write of a whole word is kept as it
+// goes out; a write of one byte changes that byte of a word that is held.
+// Everything is dropped while the Amiga is in reset.
 //
 // Looking ahead: in the clock in which the CPU leaves an access the RAM is
-// free, and reads the word the next access will most likely want: the next
-// word after a fetch or the first half of a long word, otherwise the next
-// word of the program.  That word waits in a register.  If the next access
-// is a read of exactly that address, it is answered in its first clock: one
-// clock in place of two.
-localparam CB = 10;
-(* ram_style = "distributed" *) reg [32:0] cmem [0:(1 << CB) - 1];   // {held, Zorro III Pi board, A25:A11, word}
-wire   [15:0] c_tag = {sel_piram & pi_is_z3, cpu_addr[25:11]};       // A25:A24 are 0 everywhere else
+// asked for the word the next access will most likely want: the next word
+// after a fetch or the first half of a long word, otherwise the next word of
+// the program.  Its answer is there in the next access's first clock.  If
+// that access is a read of exactly that address, it is answered at once:
+// one clock in place of two (and if the word is not held, it starts for the
+// SRAM at once).
+localparam CB = 12;
+wire   [13:0] c_tag = {sel_piram & pi_is_z3, cpu_addr[25:13]};      // A25:A24 are 0 everywhere else
 reg  [CB-1:0] c_clr = 0;
 wire          pirom = sel_piram & pi_is_z3 & (cpu_addr[25:6] == 20'd1);   // the 64 MB board's ROM: not held here
 wire          c_chip = cpu_req & ~sel_nmi_vector & sel_chipram & ~cd32_en;
@@ -232,48 +237,45 @@ wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | 
 wire [CB-1:0] c_idx = cpu_addr[CB:1];
 wire          c_seq = (cpustate == 2'b00) | longword;               // the next word follows this one
 reg    [31:0] nfa;                                                  // the address after the last fetch
-reg    [15:0] nf_tag;
+reg    [13:0] nf_tag;
 reg           nf_ok;
-wire [CB-1:0] c_la  = c_seq ? c_idx + 1'd1 : nfa[CB:1];             // the word looked ahead at
-reg    [31:0] nda;                                                  // the address after the last data read
-reg    [15:0] nd_tag;
-reg           nd_ok;
-wire          c_idle = ~cpu_req;                                    // no access: the RAM looks ahead at the data
-wire [CB-1:0] c_a   = ~reset_n ? c_clr : adv_mem ? c_la : c_idle ? nda[CB:1] : c_idx;
-wire   [32:0] c_qr  = cmem[c_a];
+reg    [31:0] pa;                                                   // the address looked ahead at
+reg    [13:0] p_tag;
+reg           p_ok;                                                 // and it is one this cache holds
+wire [CB-1:0] c_la  = c_seq ? c_idx + 1'd1 : nfa[CB:1];
+wire          c_idle = ~cpu_req;                                    // no access: the look-ahead is asked again
+assign        cm_addr = ~reset_n ? c_clr : adv_mem ? c_la : c_idle ? pa[CB:1] : c_idx;
+
+// what the RAM's answer in this clock is: the look-ahead (la), or the word at
+// the address the CPU still has (lk); and where it was asked
+reg           la = 0, lk = 0;
+reg  [CB-1:0] qi;
 // chip RAM words: held only while no chip bus write has gone by
 (* ram_style = "distributed" *) reg cv [0:(1 << CB) - 1];
-wire          c_qchip = ~|c_qr[31:26];                              // the entry is a chip RAM word (A25:A21 and the Pi bit 0)
-wire          cv_q  = cv[c_a];
-wire   [32:0] c_q   = {c_qr[32] & (~c_qchip | cv_q), c_qr[31:0]};
-// answers only in 68020 turbo (dcache_d); it is kept up to date in every mode
-wire          c_hit = reset_n & dcache_d & c_sel & wr & c_q[32] & (c_q[31:16] == c_tag);
+reg           cvr, sh_d;
+wire   [15:0] q_d   = cm_q[15:0];
+wire   [13:0] q_t   = cm_q[30:17];
+wire          q_chip = ~|q_t[13:8];                                 // a chip RAM word (A25:A21 and the Pi bit 0)
+wire          q_ok  = cm_q[16] & (~q_chip | (cvr & ~sh_d & ~(snoop_wr & (snoop_addr == qi))));
+
+assign        hit1  = reset_n & dcache_d & cache_on & la & p_ok & q_ok & (q_t == p_tag)
+                    & cpu_req & wr & (cpu_addr == pa) & ~sel_nmi_vector;
+// the look-ahead was for this address and the word is not held
+wire          la_miss = la & p_ok & (cpu_addr == pa) & ~(q_ok & (q_t == p_tag));
+assign        c_hit = reset_n & dcache_d & cache_on & lk & c_sel & wr & q_ok & (q_t == c_tag);
+// a read the cache may answer waits for its answer before it goes to the SRAM or the Pi
+wire          c_look = dcache_d & cache_on & c_sel & wr;
+wire          c_go   = ~c_look | (lk & ~c_hit) | la_miss;
+
 // kept when it comes back from the SRAM or the Pi
 wire          c_fill_ram = ram_busy & (ram_ack_t == ram_req_t) & c_sel & ~pisel & wr;
 wire          c_fill_pi  = pi_busy  & (pi_ack_t  == pi_req_t)  & pisel & ~pirom & wr;
-wire          c_wr       = c_sel & ~wr & ~adv_mem;                  // (a write lasts more than its last clock)
+wire          c_wr       = c_sel & ~wr & lk & ~adv_mem;             // (a write waits at least two clocks)
 // a write of a whole word is kept; a write of one byte changes that byte of a word that is held
-wire          c_keep     = (~uds_in & ~lds_in) | (c_q[32] & (c_q[31:16] == c_tag));
+wire          c_keep     = (~uds_in & ~lds_in) | (q_ok & (q_t == c_tag));
 
-// the word looked ahead at: its address, the entry found there, and whether
-// that address is one this cache holds (the same block as the address it was
-// worked out from, so the same decode and the same tag)
-reg    [31:0] pa;
-reg    [32:0] nq;
-reg    [15:0] p_tag;
-reg           p_ok;
 wire   [31:0] c_next = {cpu_addr[31:1] + 1'd1, 1'b0};
 wire          c_nok  = c_sel & ~&c_idx & ~(sel_piram & pi_is_z3 & (cpu_addr[25:7] == 19'd0));
-assign        hit1   = reset_n & dcache_d & p_ok & nq[32] & (nq[31:16] == p_tag)
-                     & cpu_req & wr & (cpu_addr == pa) & ~sel_nmi_vector;
-// a second word waits: the one after the last data read, looked at in a clock
-// with no access.  It stays good until something held is changed.
-reg    [31:0] pa2;
-reg    [32:0] nq2;
-reg    [15:0] p2_tag;
-reg           p2_ok;
-assign        hit2   = reset_n & dcache_d & p2_ok & nq2[32] & (nq2[31:16] == p2_tag)
-                     & cpu_req & wr & (cpu_addr == pa2) & ~sel_nmi_vector;
 // a chip bus write while a chip RAM word is on its way from the SRAM
 reg           fill_dirty;
 wire          cv_set = (c_wr | c_fill_ram) & c_chip;
@@ -282,39 +284,33 @@ wire          cv_set = (c_wr | c_fill_ram) & c_chip;
 wire          c_wv   = c_keep & ~(c_chip & snoop_wr);
 wire          c_fv   = ~(c_chip & (snoop_wr | fill_dirty));
 
+assign cm_we  = ~reset_n | c_wr | c_fill_ram | c_fill_pi;
+assign cm_din = ~reset_n  ? 36'd0 :
+                c_wr      ? {5'd0, c_tag, c_wv, uds_in ? q_d[15:8] : cpu_dout[15:8], lds_in ? q_d[7:0] : cpu_dout[7:0]} :
+                c_fill_ram ? {5'd0, c_tag, c_fv, ram_rdata} :
+                             {5'd0, c_tag, 1'b1, pi_rdata};
+
 always @(posedge clk) begin
 	c_clr <= c_clr + 1'd1;
-	// a hit is only looked for while the CPU waits: in the clock in which it
-	// is let on, the address is still the last access's and the RAM looks ahead
-	chit  <= c_hit & ~clkena;
-	cdat  <= c_q[15:0];
+	la    <= reset_n & (adv_mem | (c_idle & la));
+	lk    <= reset_n & cpu_req & ~clkena;
+	qi    <= cm_addr;
+	cvr   <= cv[cm_addr];
+	sh_d  <= snoop_wr & (snoop_addr == cm_addr);
+
 	if (snoop_wr)                      cv[snoop_addr] <= 1'b0;
-	else if (cv_set)                   cv[c_a] <= c_wr ? c_keep : ~fill_dirty;      // (as c_wv and c_fv: no snoop in this clock)
+	else if (cv_set)                   cv[c_idx] <= c_wr ? c_keep : ~fill_dirty;      // (as c_wv and c_fv: no snoop in this clock)
 	if (~ram_busy)                     fill_dirty <= 0;
 	else if (snoop_wr & (snoop_addr == c_idx)) fill_dirty <= 1;
 
-	if (~reset_n) begin p2_ok <= 0; nd_ok <= 0; end
-	else begin
-		if (c_idle & nd_ok) begin nq2 <= c_q; pa2 <= nda; p2_tag <= nd_tag; p2_ok <= 1; end
-		if (adv_mem & wr & (cpustate == 2'b10)) begin nda <= c_next; nd_tag <= c_tag; nd_ok <= c_nok; end
-		if (c_wr | c_fill_ram | c_fill_pi) p2_ok <= 0;
-		if (snoop_wr & ~|p2_tag[15:10])    p2_ok <= 0;      // (a chip RAM word)
-	end
-
 	if (~reset_n) begin p_ok <= 0; nf_ok <= 0; end
 	else if (adv_mem) begin
-		nq    <= c_q;
 		pa    <= c_seq ? c_next : nfa;
 		p_tag <= c_seq ? c_tag  : nf_tag;
 		p_ok  <= c_seq ? c_nok  : nf_ok;
 		if (cpustate == 2'b00) begin nfa <= c_next; nf_tag <= c_tag; nf_ok <= c_nok; end
 	end
 	else if (cpu_req) p_ok <= 0;         // an access that waits may change what is held
-	if (snoop_wr & ~|p_tag[15:10]) p_ok <= 0;
-	if (~reset_n)        cmem[c_a] <= 33'd0;
-	else if (c_wr)       cmem[c_a] <= {c_wv, c_tag, uds_in ? c_q[15:8] : cpu_dout[15:8], lds_in ? c_q[7:0] : cpu_dout[7:0]};
-	else if (c_fill_ram) cmem[c_a] <= {c_fv, c_tag, ram_rdata};
-	else if (c_fill_pi)  cmem[c_a] <= {1'b1, c_tag, pi_rdata};
 end
 
 // ------------------------------------------------------------------ recent words
@@ -348,7 +344,7 @@ assign hitr = reset_n & dcache_d & cpu_req & wr & (|r_m) & ~sel_nmi_vector;
 
 wire sel_kickaddr = !cpu_addr[31:24] && (&cpu_addr[23:19] || cpu_addr[23:19] == 5'b11100);
 // taken in: a read from what the cache holds that waited, as the CPU takes its word
-wire r_ins = adv_mem & wr & c_sel & ~hit1 & ~hit2 & ~(|r_m)
+wire r_ins = adv_mem & wr & c_sel & ~hit1 & ~(|r_m)
            & ~(c_chip & (snoop_wr | sn_d | fill_dirty));
 
 always @(posedge clk) begin
@@ -379,7 +375,7 @@ always @(posedge clk) begin
 	ramready <= 0;
 	if (~reset_n) ram_busy <= 0;
 	else if (~ram_busy) begin
-		if (ramsel & ~ramready & ~c_hit & ~chit & ~hit1 & ~hit2 & ~hitr) begin
+		if (ramsel & ~ramready & c_go & ~c_hit & ~hit1 & ~hitr) begin
 			ram_addr  <= {cpu_addr[23:19], cpu_addr[18] | (sel_kicklower & bootrom), cpu_addr[17:1]};
 			ram_fast  <= sel_z2ram;
 			ram_we    <= ~wr;
@@ -449,7 +445,7 @@ always @(posedge clk) begin
 	piready <= 0;
 	if (~reset_n) pi_busy <= 0;
 	else if (~pi_busy) begin
-		if (pisel & ~piready & ~c_hit & ~chit & ~hit1 & ~hit2 & ~hitr) begin
+		if (pisel & ~piready & c_go & ~c_hit & ~hit1 & ~hitr) begin
 			pi_addr   <= pi_is_z3 ? cpu_addr[25:1] : {4'd0, pi_off[1:0], cpu_addr[19:1]};
 			pi_we     <= ~wr;
 			pi_u_n    <= uds_in;
@@ -497,7 +493,7 @@ end
 wire card_on        = (autocfg_card == 2'd0) ? fastram_en : card_pi ? pi_present : 1'b0;
 wire sel_autoconfig = card_on && chip_addr[23:16] == 8'hE8;   // $E80000
 
-assign cpu_din = hitr ? r_q : hit1 ? nq[15:0] : hit2 ? nq2[15:0] : chit ? cdat : ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
+assign cpu_din = hitr ? r_q : (hit1 | c_hit) ? q_d : ramsel ? ramdat : pisel ? pidat : aksel ? akdat : {sel_autoconfig ? autocfg_data : chipdout_i[15:12], chipdout_i[11:0]};
 
 reg old_uds;
 always @(posedge clk) begin

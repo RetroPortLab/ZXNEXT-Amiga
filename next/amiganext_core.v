@@ -130,6 +130,13 @@ wire [15:0] cdda_l, cdda_r;
 wire        soc_uart_tx, pi_uart, pi_enable, pi_want64;
 wire  [3:0] pi_setup, pi_latch;     // control CPU UART, and whether it goes to the Pi
 
+wire [11:0] cm_addr;                // the cache's block RAM (cache_ram, below)
+wire        cm_we;
+wire [35:0] cm_din, cm_q;
+wire        sb_we;
+wire [12:0] sb_waddr, sb_raddr;
+wire [15:0] sb_wdata, sb_rdata;
+
 // the chip bus (declared here: the CPU's cache watches its writes)
 wire [23:1] ram_address;
 wire        _ram_bhe, _ram_ble, _ram_we, _ram_oe;
@@ -150,7 +157,12 @@ cpu_tg68k cpu
 	.cpucfg     (cpucfg),
 	.cachecfg   (cachecfg),
 	.snoop_wr   (~_ram_we & (~_ram_bhe | ~_ram_ble) & (ram_address[22:21] == 2'b00)),
-	.snoop_addr (ram_address[10:1]),
+	.snoop_addr (ram_address[12:1]),
+	.cache_on   (~cd32_en),
+	.cm_addr    (cm_addr),
+	.cm_we      (cm_we),
+	.cm_din     (cm_din),
+	.cm_q       (cm_q),
 	.fastram_en (|{memcfg[6], memcfg[5:4]}),
 	.pi_present (pi_present),
 	.pi_big     (pi_big & pi_want64),
@@ -271,7 +283,28 @@ cd32 cd32
 	.cdda_din   (cdda_din),
 	.cdda_flush (cdda_flush),
 	.cdda_l     (cdda_l),
-	.cdda_r     (cdda_r)
+	.cdda_r     (cdda_r),
+	.sb_we      (sb_we),
+	.sb_waddr   (sb_waddr),
+	.sb_wdata   (sb_wdata),
+	.sb_raddr   (sb_raddr),
+	.sb_rdata   (sb_rdata)
+);
+
+// the 68020's cache, or on a CD32 Akiko's sector buffer
+cache_ram cache_ram
+(
+	.clk      (clk_sys),
+	.cd32     (cd32_en),
+	.c_addr   (cm_addr),
+	.c_we     (cm_we),
+	.c_din    (cm_din),
+	.c_q      (cm_q),
+	.sb_we    (sb_we),
+	.sb_waddr (sb_waddr),
+	.sb_wdata (sb_wdata),
+	.sb_raddr (sb_raddr),
+	.sb_rdata (sb_rdata)
 );
 `else
 localparam AGA_BUILD = 1'b0;

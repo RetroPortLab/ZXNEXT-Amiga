@@ -60,7 +60,14 @@ module cd32
 
 	// CD audio (44.1 kHz samples, held)
 	output     [15:0] cdda_l,
-	output     [15:0] cdda_r
+	output     [15:0] cdda_r,
+
+	// Akiko's sector buffer (next/cache_ram.v)
+	output            sb_we,
+	output     [12:0] sb_waddr,
+	output     [15:0] sb_wdata,
+	output     [12:0] sb_raddr,
+	input      [15:0] sb_rdata
 );
 
 // ------------------------------------------------------------------ Akiko
@@ -126,7 +133,12 @@ akiko #(.NATIVE_CD32(1)) akiko
 	.nvr_load_we       (nvr_load_we),
 	.hps_subcode_push  (sub_push),
 	.hps_subcode_byte  (sub_byte),
-	.hps_subcode_done  (sub_done)
+	.hps_subcode_done  (sub_done),
+	.sb_we             (sb_we),
+	.sb_waddr          (sb_waddr),
+	.sb_wdata          (sb_wdata),
+	.sb_raddr          (sb_raddr),
+	.sb_rdata          (sb_rdata)
 );
 
 assign ak_dout = ak_addr[7:6] ? 16'h0000 : akiko_dout;

@@ -48,6 +48,7 @@ if {$aga} {
 	# CD32: MiSTer's Akiko, its host bridge, NVRAM and the CD audio FIFO
 	read_verilog -sv [glob $root/rtl/cd32/*.v]
 	read_verilog $root/next/cd32.v
+	read_verilog $root/next/cache_ram.v
 	# the Pi Zero as a memory board
 	read_verilog $root/next/pi_bridge.v
 	set defines [list AMIGA_AGA]
