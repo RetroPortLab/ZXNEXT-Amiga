@@ -15,11 +15,14 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.49"
+#define VERSION "AmigaNext 0.12.50"
 
-static FATFS fs[2];
+// Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
+// Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
+PARTITION VolToPart[FF_VOLUMES] = { {0,0}, {1,0}, {0,2}, {0,3}, {0,4}, {1,2}, {1,3}, {1,4} };
+static FATFS fs[FF_VOLUMES];
 static int sd_mounted;           // a card is mounted
-static int card_ok[2];           // SD0 (the card the Next boots from), SD1
+static int card_ok[FF_VOLUMES];  // per drive: mounted
 static int home_card;            // the card with /amiga: the default drive
 // a sector for send_file, in scratch above the Kickstart key
 #define kbuf (scratch + 2560)
@@ -648,7 +651,14 @@ static int at_root(const char *p)
 	if (p[0] && p[1] == ':') p += 2;
 	return !p[0] || !strcmp(p, "/");
 }
-static int is_card_name(const char *n) { return (n[0] == '0' || n[0] == '1') && n[1] == ':' && !n[2]; }
+static int is_card_name(const char *n) { return n[0] >= '0' && n[0] < '0' + FF_VOLUMES && n[1] == ':' && !n[2]; }
+// "SD card 0", or "SD card 0 part 2" for a further partition
+static void drive_label(char *o, char d)
+{
+	int v = d - '0';
+	if (v < 2) snprintf_(o, 24, "SD card %d", v);
+	else snprintf_(o, 24, "SD card %d part %d", (v - 2) / 3, (v - 2) % 3 + 2);
+}
 
 static void scan_dir(void)
 {
@@ -656,10 +666,12 @@ static void scan_dir(void)
 	scratch_names = 1;
 	file_count = 0; pool_used = 0;
 	if (!at_root(cur_dir)) add_file("..", 1);
-	else if (card_ok[0] && card_ok[1]) {
-		// at the top of a card: the other card is a folder too
+	else {
+		// at the top of a drive: the other drives are folders too
 		int here = (cur_dir[0] && cur_dir[1] == ':') ? cur_dir[0] - '0' : home_card;
-		add_file(here ? "0:" : "1:", 1);
+		static char dn[FF_VOLUMES][3];
+		for (int v = 0; v < FF_VOLUMES; v++)
+			if (card_ok[v] && v != here) { dn[v][0] = '0' + v; dn[v][1] = ':'; dn[v][2] = 0; add_file(dn[v], 1); }
 	}
 	if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) return;
 	const char *want = file_target == T_KICK ? ".rom" : file_target == T_CD ? ".cue" : file_target >= T_HD0 ? ".hdf" : ".adf";
@@ -870,8 +882,10 @@ static void draw_menu(void)
 			if (n >= file_count) break;
 			const char *ic = file_isdir[n] == 2 ? IC_EJECT : file_isdir[n] ? (strcmp(file_names[n], "..") ? IC_FOLDER : IC_PARENT) :
 			                 file_target == T_CD ? IC_CD : file_target >= T_HD0 ? IC_HDD : file_target == T_KICK ? IC_KICK : IC_FLOPPY;
+			char dl[24];
+			if (is_card_name(file_names[n])) drive_label(dl, file_names[n][0]);
 			const char *nm = file_isdir[n] == 2 ? "Eject" : !strcmp(file_names[n], "..") ? "Parent folder" :
-			                 is_card_name(file_names[n]) ? (file_names[n][0] == '0' ? "SD card 0" : "SD card 1") : file_names[n];
+			                 is_card_name(file_names[n]) ? dl : file_names[n];
 			strlcpy_(v, nm, 29);                 // 28 columns; a longer name scrolls when selected
 			osd_item(2 + i, ic, v, 0, n == menu_sel, 0);
 			if (n == menu_sel) scroll_set(2 + i, 3, 28, nm);
@@ -1294,6 +1308,16 @@ int main(void)
 		if (!card_ok[0]) delay_ms(200);
 	}
 	card_ok[1] = f_mount(&fs[1], "1:", 1) == FR_OK;
+	// a card's further partitions (an exFAT one beside the Next's FAT one, say);
+	// none on a card without a partition table
+	for (int v = 2; v < FF_VOLUMES; v++) {
+		int c = VolToPart[v].pd;
+		if (!card_ok[c] || fs[c].volbase == 0) continue;
+		char dn[3] = { '0' + v, ':', 0 };
+		card_ok[v] = f_mount(&fs[v], dn, 1) == FR_OK;
+		if (card_ok[v] && fs[v].volbase == fs[c].volbase) { f_unmount(dn); card_ok[v] = 0; }   // the same one as the card's first
+		if (card_ok[v]) printf_("sd: SD%d part %d mounted\n", c, VolToPart[v].pt);
+	}
 	sd_mounted = card_ok[0] | card_ok[1];
 	{
 		FILINFO fi;

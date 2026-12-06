@@ -1,18 +1,22 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.49.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.50.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.49; a release zip may be a version or two behind it).
+(the source here is 0.12.50; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.50:** every partition on a card. A card's second, third and fourth
+partitions now show in the file lists beside its first, so an exFAT partition for large
+hard disk files can sit next to the FAT32 one the Next boots from, on the same card.
 
 **New in 0.12.49:** **CD speed** on the Drives and system page (AGA core, for a CD32):
 normal, 2x, 4x or maximum, changed at once and kept in the config file (`cdspeed`).
@@ -293,8 +297,11 @@ card the Next boots from (SD0) if it has `/amiga`, otherwise the second card
 (SD1). In the file lists, the top of a card shows the other card as a folder
 (**SD card 0** / **SD card 1**), so disks can come from both.
 
-Cards can be FAT32 or exFAT. The card the Next boots from has to stay FAT32 (NextZXOS
-needs it), so exFAT is for a second card. NTFS cards are not read.
+Cards can be FAT32 or exFAT. The card the Next boots from has to keep FAT32 as its first
+partition (NextZXOS needs it); exFAT can be a later partition on that card, or a second
+card. Up to four partitions per card are read, and each one after the first shows at the
+top of the file lists as a folder of its own (**SD card 0 part 2** and so on). `/amiga`
+and the config file stay on a card's first partition. NTFS partitions are not read.
 
 ## Building the cores (Windows)
 
