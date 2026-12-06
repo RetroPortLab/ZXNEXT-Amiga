@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "AmigaNext 0.12.48"
+#define VERSION "AmigaNext 0.12.49"
 
 static FATFS fs[2];
 static int sd_mounted;           // a card is mounted
@@ -72,12 +72,18 @@ static uint8_t ntsc;                 // 0 PAL, 1 NTSC (read by the chipset at re
 static uint8_t padmode;              // 0 joysticks, 1 CD32 pads (a CD32 always has pads)
 static uint8_t fastchip = 1;         // 68020: chip RAM read past the chip bus
 static uint8_t fastkick = 1;         // 68020: Kickstart read past the chip bus
+static uint8_t cdspeed;              // CD32 drive: 0 normal, 1 x2, 2 x4, 3 as fast as it can be read
+static const char *const cdspeed_names[4] = { "normal", "2x", "4x", "maximum" };
 static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
 static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
 // Pi link timing, in 35 ns clocks (config file only): how long the pins settle
 // before a step, and how long after the Pi's answer its data is taken
 static uint8_t pi_setup = 9, pi_latch = 9;
-static void pi_ctrl(uint8_t v) { pi_ctl = v; PI_CTRL = v | (pi64 ? 4 : 0) | (pi_setup << 8) | (pi_latch << 12); }
+// The Pi board is only offered beside the 1 MB fast RAM, which the Amiga then
+// uses first.  Alone it would be the first fast RAM, and every program would
+// run from it at the speed of the Pi link.
+static int pi_use(void) { return extram == 3 && !cd32; }
+static void pi_ctrl(uint8_t v) { pi_ctl = v; PI_CTRL = v | (pi64 ? 4 : 0) | (pi_use() ? 8 : 0) | (pi_setup << 8) | (pi_latch << 12); }
 static const char *const mix_names[] = { "off", "25%", "50%", "mono" };
 static uint8_t scanlines;            // 0 off, 1 25 %, 2 50 %, 3 75 %
 static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 720 of HDMI
@@ -135,7 +141,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "cpu=%u\n", cputype);                  f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi64m=%u\n", pi64);                   f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "fspeed=%u\nfdrives=%u\nntsc=%u\npadmode=%u\n", fspeed, fdrives, ntsc, padmode); f_write(&f, line, strlen(line), &n);
-	snprintf_(line, sizeof(line), "fastchip=%u\nfastkick=%u\n", fastchip, fastkick); f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "fastchip=%u\nfastkick=%u\ncdspeed=%u\n", fastchip, fastkick, cdspeed); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi_setup=%u\npi_latch=%u\n", pi_setup, pi_latch); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmi_audio=%u\n", hdmi_audio);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
@@ -194,6 +200,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "padmode")) padmode = atoi_(v) & 1;
 			else if (!strcmp(l, "fastchip")) fastchip = atoi_(v) & 1;
 			else if (!strcmp(l, "fastkick")) fastkick = atoi_(v) & 1;
+			else if (!strcmp(l, "cdspeed")) cdspeed = atoi_(v) & 3;
 			else if (!strcmp(l, "pi_setup")) pi_setup = atoi_(v) & 15;
 			else if (!strcmp(l, "pi_latch")) pi_latch = atoi_(v) & 15;
 			else if (!strcmp(l, "hdmi_audio")) hdmi_audio = v[0] != '0';
@@ -413,6 +420,7 @@ static void apply_config(int reload_kick)
 	spi_uio_cmd8(UIO_MM2_CHIP, chipset | (ntsc ? 0x02 : 0));
 	pi_ctrl(pi_ctl);                           // which Pi board the Amiga finds when it starts
 	set_floppy();
+	CD_SPEED = cdspeed;
 
 	if (reload_kick) {
 		rstval |= SPI_RST_CPU | SPI_CPU_HLT;
@@ -691,8 +699,8 @@ enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM,
 // options page: three settings, then the joystick port's inputs as keys
 enum { OI_SWAP, OI_HDMI, OI_MIX, OI_MAP0, OPT_ITEMS = OI_MAP0 + JI_COUNT };
 enum { VI_SCAN, VI_FIT, VI_HPOS, VI_VGA, VI_BOXES, VID_ITEMS };
-// drives and system page; the last two are the 68020's (AGA core)
-enum { SI_FSPEED, SI_FDRIVES, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SYS_ITEMS_ALL };
+// drives and system page; the last three are the 68020's and the CD32's (AGA core)
+enum { SI_FSPEED, SI_FDRIVES, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SYS_ITEMS_ALL };
 #define SYS_ITEMS (aga_build ? SYS_ITEMS_ALL : SI_FCHIP)
 static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)", "dark (75%)" };
 static const char *const ji_names[JI_COUNT] = { "Right", "Left", "Down", "Up", "Fire 1 (B)", "Fire 2 (C)", "Pad X", "Pad A", "Pad Z", "Pad Y", "Pad Start" };
@@ -765,7 +773,7 @@ static void draw_menu(void)
 			case MI_EXTRAM:
 				// the Pi memory board, while its program is running, is 4 MB more
 				// (64 MB to a 68020, from a Pi program that has it; else 4 MB)
-				if (aga_build && (PI_CTRL & 2)) { snprintf_(v, sizeof(v), "%s +%s Pi", extram_names[extram], pi_64m() ? "64M" : "4M"); osd_item(l, IC_RAM, "Extra RAM", v, sel, 1); }
+				if (aga_build && (PI_CTRL & 2) && pi_use()) { snprintf_(v, sizeof(v), "%s +%s Pi", extram_names[extram], pi_64m() ? "64M" : "4M"); osd_item(l, IC_RAM, "Extra RAM", v, sel, 1); }
 				else osd_item(l, IC_RAM, "Extra RAM", extram_names[extram], sel, 1);
 				break;
 			case MI_CPU:     osd_item(l, IC_CPU, "CPU", aga_build ? cpu_names[cputype] : "68000 exact", sel, aga_build); break;
@@ -789,7 +797,8 @@ static void draw_menu(void)
 		else if (menu_sel <= MI_HD1) draw_footer(live_cd32 && menu_sel == MI_DF1 ? "Enter choose CD   Del eject" : "Enter choose   Del eject", 0);
 		else if (menu_sel == MI_EXTRAM && aga_build && !pending) {
 			// the Pi memory board's state, on the line it belongs to
-			if (PI_CTRL & 2)        draw_footer(pi_64m() ? "Pi memory: running, 64 MB" : (PI_CTRL & 4) && cputype >= 2 ? "Pi memory: 4 MB (64 MB: \x1f)" : "Pi memory: running, 4 MB", 0);
+			if ((PI_CTRL & 2) && !pi_use()) draw_footer("Pi memory: with 1M fast only", 0);
+			else if (PI_CTRL & 2)   draw_footer(pi_64m() ? "Pi memory: running, 64 MB" : (PI_CTRL & 4) && cputype >= 2 ? "Pi memory: 4 MB (64 MB: \x1f)" : "Pi memory: running, 4 MB", 0);
 			else if (pi_state == 2) draw_footer("Pi memory: stopped", 1);
 			else if (pi_state == 1) draw_footer("Pi memory: did not start", 1);
 			else                    draw_footer("Pi memory: no Pi console found", 0);
@@ -827,11 +836,13 @@ static void draw_menu(void)
 			case SI_PAD:     osd_item(l, IC_JOYSTICK, "Controllers", cd32 ? "CD32 pads (CD32)" : padmode ? "CD32 pads" : "joysticks", sel, !cd32); break;
 			case SI_FCHIP:   osd_item(l, IC_CPU, "68020 chip RAM", fastchip ? "fast" : "at bus speed", sel, 1); break;
 			case SI_FKICK:   osd_item(l, IC_CPU, "68020 Kickstart", fastkick ? "fast" : "at bus speed", sel, 1); break;
+			case SI_CDSPEED: osd_item(l, IC_CD, "CD speed", cdspeed_names[cdspeed], sel, 1); break;
 			}
 		}
-		osd_rule(1 + SI_FDRIVES); osd_rule(1 + SI_PAD);
+		osd_rule(1 + SI_FDRIVES); osd_rule(1 + SI_PAD); if (aga_build) osd_rule(1 + SI_FKICK);
 		draw_footer(menu_sel == SI_FSPEED ? "Turbo: some disks will not load" :
 		            menu_sel == SI_PAD    ? "\x1e \x1f change   Esc back" :
+		            menu_sel == SI_CDSPEED ? "Faster: video and music may skip" :
 		                                    "Used from the next reset", 0);
 	}
 	else if (menu_mode == M_OPTS) {
@@ -981,7 +992,7 @@ static void menu_key(int k)
 				if (cd32) break;
 				// with a Pi program that has 64 MB and a 68020, each setting comes
 				// twice: with the 4 MB Pi board, then with the 64 MB one
-				if (aga_build && (PI_CTRL & 4) && cputype >= 2 && !pi64) { pi64 = 1; break; }
+				if (aga_build && (PI_CTRL & 4) && cputype >= 2 && pi_use() && !pi64) { pi64 = 1; break; }
 				pi64 = 0;
 				machine = -1; extram = (extram + 1) % (aga_build ? 4 : 3); break;
 			case MI_CPU:     if (aga_build) { machine = -1; cputype = (cputype + 1) & 3; } break;
@@ -1032,6 +1043,7 @@ static void menu_key(int k)
 			case SI_PAD:     if (!cd32) { padmode ^= 1; apply_joystick(); } break;   // at once
 			case SI_FCHIP:   fastchip ^= 1; break;
 			case SI_FKICK:   fastkick ^= 1; break;
+			case SI_CDSPEED: cdspeed = (cdspeed + (k == MK_LEFT ? 3 : 1)) & 3; CD_SPEED = cdspeed; break;   // at once
 			}
 			cfg_save();
 			break;

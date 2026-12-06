@@ -1,18 +1,27 @@
 # AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.48.
+It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.49.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.48; a release zip may be a version or two behind it).
+(the source here is 0.12.49; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.49:** **CD speed** on the Drives and system page (AGA core, for a CD32):
+normal, 2x, 4x or maximum, changed at once and kept in the config file (`cdspeed`).
+Normal is the CD32's own drive. Faster settings shorten loading; a title that plays video
+or music from the disc in step with the drive may skip with them.
+
+Also in 0.12.49: the Pi memory board is only offered to the Amiga beside the 1 MB fast
+RAM (*Extra RAM: 1M fast*). With *none* or slow RAM, or on a stock machine preset, it was
+the Amiga's first fast RAM, and every program ran from it at the speed of the Pi link.
 
 **New in 0.12.48:** a cache four times the size for the 68020 (AGA core): 4096 words in
 place of 1024, so far more of a real program stays in it. The words are in the block RAM
@@ -373,7 +382,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo (turbo: chip RAM data on the fast path, and the cache) |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
 | Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), buttons as keys |
-| Drives and system | Floppy speed and drives, PAL or NTSC, joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart |
+| Drives and system | Floppy speed and drives, PAL or NTSC, joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart, the CD32's drive speed |
 | Reset Amiga | With changes waiting this reads **Apply changes and reset**; Esc or the menu button closes the menu and drops them |
 
 To eject a floppy, CD or hard disk, press Delete on its line, or press Enter on it and choose **Eject** at the top of the file list (handy from a joypad). File lists show the folder you are in and a scroll bar; type a letter to jump to it. For a CD32 game that asks for another disc, choose the next disc's `.cue` the same way; the game sees the disc being swapped. Settings save themselves.

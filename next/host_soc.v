@@ -61,8 +61,10 @@ module host_soc #(
 	output reg  [7:0] misc = 0,      // [0] scanlines, [1] VGA 50 Hz only, ...
 	output reg        pi_uart = 0,   // the UART goes to the Pi's serial console
 	output reg        pi_enable = 0, // the Pi memory bridge may arm (the Pi program has been started)
+	output reg  [1:0] cd_speed = 0,    // CD32 drive: 0 its own speed, 1 twice, 2 four times, 3 no waiting
 	output reg  [3:0] pi_setup = 4'd9, // Pi link: clocks the pins settle before REQ, and from ACK to taking data
 	output reg  [3:0] pi_latch = 4'd9,
+	output reg        pi_use = 0,      // offer the Pi memory board to the Amiga (the firmware: only with the 1 MB fast RAM)
 	output reg        pi_want64 = 0, // offer the Pi memory as the 64 MB board when the Pi program has it (else 4 MB)
 	input       [2:0] pi_status,     // [0] Pi serial TX idle high (a Pi is there), [1] Pi memory program running, [2] with 64 MB
 
@@ -308,7 +310,7 @@ always @(posedge clk) begin
 				6'h0A: {ps2_dat_low, ps2_clk_low} <= mem_wdata[3:0];
 				6'h0B: if (!uart_busy) begin uart_sr <= {1'b1, mem_wdata[7:0], 1'b0}; uart_n <= 4'd10; uart_div <= 0; end
 				6'h0C: misc <= mem_wdata[7:0];
-				6'h1D: begin pi_uart <= mem_wdata[0]; pi_enable <= mem_wdata[1]; pi_want64 <= mem_wdata[2]; pi_setup <= mem_wdata[11:8]; pi_latch <= mem_wdata[15:12]; end
+				6'h1D: begin pi_uart <= mem_wdata[0]; pi_enable <= mem_wdata[1]; pi_want64 <= mem_wdata[2]; pi_use <= mem_wdata[3]; pi_setup <= mem_wdata[11:8]; pi_latch <= mem_wdata[15:12]; end
 				6'h12: post_code <= mem_wdata[7:0];
 				6'h0F: {tst_fast, tst_addr} <= {mem_wdata[24], mem_wdata[23:1]};   // byte address, [24] fast block
 				6'h10: begin tst_wdata <= mem_wdata[15:0]; tst_we <= 1; tst_req_t <= ~tst_req_t; end
@@ -316,6 +318,7 @@ always @(posedge clk) begin
 				6'h18: begin burst_n <= mem_wdata[9:0]; bidx <= 0; bout_v <= 0; bcrc <= 0; end
 				6'h19: joy_mask <= mem_wdata[21:0];
 				6'h1B: video_cfg <= mem_wdata[15:0];
+				6'h1E: cd_speed <= mem_wdata[1:0];
 				6'h13: ak_cs <= mem_wdata[3:0];
 				6'h14: begin ak_din <= mem_wdata[15:0]; ak_wr <= 1; end
 				6'h16: begin cdda_din <= mem_wdata[15:0]; cdda_wr <= 1; end

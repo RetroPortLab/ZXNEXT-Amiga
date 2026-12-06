@@ -127,7 +127,8 @@ wire [15:0] hak_din, hak_dout, cdda_din;
 wire  [6:0] hak_status;
 wire [15:0] cdda_l, cdda_r;
 
-wire        soc_uart_tx, pi_uart, pi_enable, pi_want64;
+wire        soc_uart_tx, pi_uart, pi_enable, pi_want64, pi_use;
+wire  [1:0] cd_speed;
 wire  [3:0] pi_setup, pi_latch;     // control CPU UART, and whether it goes to the Pi
 
 wire [11:0] cm_addr;                // the cache's block RAM (cache_ram, below)
@@ -164,7 +165,7 @@ cpu_tg68k cpu
 	.cm_din     (cm_din),
 	.cm_q       (cm_q),
 	.fastram_en (|{memcfg[6], memcfg[5:4]}),
-	.pi_present (pi_present),
+	.pi_present (pi_present & pi_use),
 	.pi_big     (pi_big & pi_want64),
 	.pi_req_t   (pi_req_t),
 	.pi_ack_t   (pi_ack_t),
@@ -245,6 +246,7 @@ cd32 cd32
 	.clk        (clk_sys),
 	.reset      (~cpu_rst_n),
 	.enable     (cd32_en),
+	.cd_speed   (cd_speed),
 	.ntsc       (1'b0),
 	.ak_cs      (ak_cs),
 	.ak_rd      (ak_rd),
@@ -628,6 +630,8 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.pi_uart        (pi_uart),
 	.pi_enable      (pi_enable),
 	.pi_want64      (pi_want64),
+	.pi_use         (pi_use),
+	.cd_speed       (cd_speed),
 	.pi_setup       (pi_setup),
 	.pi_latch       (pi_latch),
 	.pi_status      ({pi_big, pi_present, pi_txd_s[1]}),

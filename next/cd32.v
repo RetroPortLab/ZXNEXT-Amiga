@@ -14,6 +14,7 @@ module cd32
 	input             reset,          // Amiga (CPU) reset
 	input             enable,         // CD32 mode
 	input             ntsc,
+	input       [1:0] cd_speed,       // 0 the CD32's own, 1 x2, 2 x4, 3 no waiting
 
 	// CPU side ($B80000, from cpu_tg68k)
 	input             ak_cs,
@@ -93,7 +94,7 @@ akiko #(.NATIVE_CD32(1)) akiko
 (
 	.clk               (clk),
 	.reset             (reset | ~enable),
-	.cd_speed          (2'd0),
+	.cd_speed          (cd_speed),
 	.ntsc              (ntsc),
 	.cs                (ak_cs && enable && !ak_addr[7:6]),
 	.rd                (ak_rd),
