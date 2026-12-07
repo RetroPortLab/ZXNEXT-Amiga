@@ -95,6 +95,7 @@ module paula
 	output        _wprot,					//disk is write-protected
 	output        index,          // disk index pulse
 	output        fdd_led,				//disk activity LED, active when DMA is on
+	output        fdd_step,				//a drive's head stepped (drive sounds)
 	//flash drive host controller interface	(SPI)
 	input         IO_ENA,
 	input         IO_STROBE,
@@ -268,6 +269,7 @@ paula_floppy pf1
 	.IO_DIN(IO_DIN),
 	.IO_DOUT(IO_DOUT),
 	.fdd_led(fdd_led),
+	.fdd_step(fdd_step),
 	.floppy_drives(floppy_drives),
 
 	// fifo / track display

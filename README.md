@@ -1,18 +1,30 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.52.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.53.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.52; a release zip may be a version or two behind it).
+(the source here is 0.12.53; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.53:**
+- **Drive sounds** (Drives and system page, both cores): the click of a floppy drive's
+  head as it steps, quiet or loud, through HDMI and the audio jack. Off by default.
+- **Folders of any size** in the file lists. A folder with thousands of disks now lists
+  them all, sorted, folders first; typing a letter jumps to the first folder, or else the
+  first file, starting with it.
+- **Button remap by pressing the button.** The Controls and audio page lists the Amiga
+  joystick's functions (fire 1, fire 2, the four directions and the CD32 pad's buttons)
+  with the pad buttons that do them. Choose one, press Enter, then press the pad button
+  that should do it: for example fire 1 on A, or Up (jump) on C. Four **Key** lines put
+  an Amiga key on a pad button the same way, and **Default buttons** puts everything back.
 
 **New in 0.12.52:** a **Cache test** line on the Drives and system page (AGA core), for
 tracking down a game that shows a stray block on screen with 68020 turbo and fast chip
@@ -396,11 +408,11 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | Extra RAM | none, 512K slow, 1M slow, 1M fast (fast: AGA core). while the [Pi memory](#pi-memory) board is running, `+4M Pi` is added, and with a 68020 each setting comes a second time with `+64M Pi`; select the line to see the Pi's state at the bottom |
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo (turbo: chip RAM data on the fast path, and the cache) |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
-| Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), buttons as keys |
-| Drives and system | Floppy speed and drives, PAL or NTSC, joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart, the CD32's drive speed |
+| Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), the pad's buttons (press the button to set it), pad buttons as keys, default buttons |
+| Drives and system | Floppy speed and drives, drive sounds, PAL or NTSC, joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart, the CD32's drive speed |
 | Reset Amiga | With changes waiting this reads **Apply changes and reset**; Esc or the menu button closes the menu and drops them |
 
-To eject a floppy, CD or hard disk, press Delete on its line, or press Enter on it and choose **Eject** at the top of the file list (handy from a joypad). File lists show the folder you are in and a scroll bar; type a letter to jump to it. For a CD32 game that asks for another disc, choose the next disc's `.cue` the same way; the game sees the disc being swapped. Settings save themselves.
+To eject a floppy, CD or hard disk, press Delete on its line, or press Enter on it and choose **Eject** at the top of the file list (handy from a joypad). File lists show the folder you are in and a scroll bar, take folders of any size, and jump to the first entry starting with a letter you type. For a CD32 game that asks for another disc, choose the next disc's `.cue` the same way; the game sees the disc being swapped. Settings save themselves.
 
 ### Machine presets
 
@@ -558,17 +570,22 @@ extra buttons reach the Amiga in every mode.
 - To use Next port 1 for the joystick instead, set **Joysticks** on the Options page to "Next 1 = Amiga 2".
 - In the mouse port, pressing fire switches the port to the joystick; a mouse click switches it back.
 
-**Buttons as Amiga keys.** On the Options page, any control of the
-joystick-port stick or pad (the four directions, fire 1 and 2, and a Mega
-Drive pad's A, X, Y, Z and Start) can type an Amiga key instead.
+**Moving the pad's buttons.** On the **Controls and audio** page, each of the
+Amiga joystick's functions has a line showing the pad buttons that do it
+(Fire 1: B, Fire 2: C, Up: Up and so on).
 
-1. Open **Controls and audio** and move to the control, for example **Fire 2 (C)**.
-2. Press Enter. The line shows "press a key".
-3. Press the Amiga key you want, on either keyboard.
-4. Backspace on a line sets it back to joystick.
+1. Move to the function, for example **Fire 1**, and press Enter. The line shows
+   "press a button".
+2. Press the pad button that should do it, for example **A**. Many games jump with
+   Up: put **Up** on a button the same way.
+3. Delete on the line puts that function back on its own button; Esc cancels.
 
-A control that types a key is no longer seen as joystick input. Mappings are
-saved and apply to the joystick port only.
+**Pad buttons as Amiga keys.** The four **Key** lines put an Amiga key on a pad
+button: press Enter, press the Amiga key (on either keyboard), then press the pad
+button. Delete clears the line.
+
+**Default buttons** puts every button back as it was. A moved button is no
+longer seen as itself. Settings are saved and apply to the joystick port only.
 
 ## Troubleshooting
 

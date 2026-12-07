@@ -406,24 +406,45 @@ const char *amiga_key_name(uint8_t code)
 	return "?";
 }
 
+// The joystick port's inputs can each be moved: to an Amiga key, or to another
+// joystick input (fire 1 on pad A, say).  A moved input is hidden from the
+// Amiga (JOY_MASK) and what it now does is pressed here: keys through the
+// keyboard queue, joystick inputs through JOY_INJECT.
 static uint8_t joymap[JI_COUNT] = { 0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF };
 static int     joymap_port;
 static uint16_t joy_prev;
-static uint32_t joymask_base;        // JOY_MASK for the key mappings
+static uint32_t joymask_base;        // JOY_MASK for the moved inputs
 static int      pad_hide;            // pads hidden from the Amiga (menu open, or buttons still held after it)
+static int      listening;           // the controls menu waits for a pad button
+
+void input_listen(int on) { listening = on; }
+
+static int moved(int i) { return joymap[i] != JOYMAP_NONE && joymap[i] != (JOYMAP_JOY | i); }
+
+// the joystick inputs pressed for the Amiga by moved inputs
+static void inject(uint16_t j)
+{
+	uint32_t v = 0;
+	if (!pad_hide)
+		for (int i = 0; i < JI_COUNT; i++)
+			if (((j >> i) & 1) && (joymap[i] & JOYMAP_JOY) && joymap[i] != JOYMAP_NONE && moved(i))
+				v |= 1u << (joymap[i] & 0x0F);
+	JOY_INJECT = joymap_port ? v << 11 : v;
+}
 
 void input_set_joymap(const uint8_t *map, int port)
 {
 	// release whatever the old mapping held down
 	for (int i = 0; i < JI_COUNT; i++)
-		if (joymap[i] != JOYMAP_NONE && ((joy_prev >> i) & 1)) amiga_key(joymap[i], 0);
+		if (joymap[i] < 0x68 && ((joy_prev >> i) & 1)) amiga_key(joymap[i], 0);
 	memcpy(joymap, map, JI_COUNT);
 	joymap_port = port;
 	joy_prev = 0;
 	uint32_t mask = 0;
-	for (int i = 0; i < JI_COUNT; i++) if (joymap[i] != JOYMAP_NONE) mask |= 1u << i;
-	joymask_base = port ? mask << 11 : mask;   // the Amiga no longer sees mapped inputs as joystick
+	for (int i = 0; i < JI_COUNT; i++) if (moved(i)) mask |= 1u << i;
+	joymask_base = port ? mask << 11 : mask;   // the Amiga no longer sees moved inputs as themselves
 	if (!pad_hide) JOY_MASK = joymask_base;
+	inject(0);
 }
 
 static void joymap_poll(void)
@@ -433,8 +454,9 @@ static void joymap_poll(void)
 	uint16_t ch = j ^ joy_prev;
 	if (!ch) return;
 	for (int i = 0; i < JI_COUNT; i++)
-		if (((ch >> i) & 1) && joymap[i] != JOYMAP_NONE) amiga_key(joymap[i], (j >> i) & 1);
+		if (((ch >> i) & 1) && joymap[i] < 0x68) amiga_key(joymap[i], (j >> i) & 1);
 	joy_prev = j;
+	inject(j);
 }
 
 // ------------------------------------------------------------ Mega Drive pad in the menu
@@ -448,17 +470,29 @@ static uint16_t pad_prev;
 static uint32_t pad_rep_t;
 static int      pad_rep_k;
 
+static uint32_t pad_prev_raw;
+
 static void pad_poll(void)
 {
-	uint32_t raw = JOY_RAW;
+	uint32_t raw = JOY_RAW, prev_raw = pad_prev_raw;
+	pad_prev_raw = raw;
 	uint16_t p = (uint16_t)((raw | (raw >> 11)) & 0x7FF);
 	uint16_t pressed = p & ~pad_prev;
 	int combo = (p & PB(JI_START)) && (p & PB(JI_Z));
 	pad_prev = p;
 	if (combo && (pressed & (PB(JI_START) | PB(JI_Z)))) hotkey_menu = 1;
 	if (osd_visible() || combo) {
-		if (!pad_hide) { pad_hide = 1; JOY_MASK = 0x3FFFFF; }
+		if (!pad_hide) { pad_hide = 1; JOY_MASK = 0x3FFFFF; JOY_INJECT = 0; }
 		if (!osd_visible() || combo) { pad_rep_k = 0; return; }
+		if (listening) {                          // the controls menu wants the next pad button
+			uint16_t mine = (uint16_t)((raw >> (joymap_port ? 11 : 0)) & 0x7FF);
+			uint16_t prev_mine = (uint16_t)((prev_raw >> (joymap_port ? 11 : 0)) & 0x7FF);
+			uint16_t newp = mine & ~prev_mine;
+			for (int i = 0; i < JI_COUNT; i++)
+				if ((newp >> i) & 1) { listening = 0; menu_push(MK_PAD | i); break; }
+			pad_rep_k = 0;
+			return;
+		}
 		static const uint8_t dir_bit[4] = { JI_UP, JI_DOWN, JI_LEFT, JI_RIGHT };
 		static const uint16_t dir_key[4] = { MK_UP, MK_DOWN, MK_LEFT, MK_RIGHT };
 		int held = 0;

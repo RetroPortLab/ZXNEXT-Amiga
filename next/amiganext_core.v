@@ -130,6 +130,8 @@ wire [15:0] cdda_l, cdda_r;
 wire        soc_uart_tx, pi_uart, pi_enable, pi_want64, pi_use;
 wire  [1:0] cd_speed;
 wire  [2:0] cache_test;
+wire  [1:0] drive_snd;
+wire        fdd_step;
 wire  [3:0] pi_setup, pi_latch;     // control CPU UART, and whether it goes to the Pi
 
 wire [11:0] cm_addr;                // the cache's block RAM (cache_ram, below)
@@ -390,7 +392,7 @@ wire  [1:0] aud_mix;   // stereo mix, from the menu
 wire  [5:0] joy_l, joy_r;
 wire  [4:0] ext_l, ext_r;
 wire        joy_p7;
-wire [21:0] joy_mask;
+wire [21:0] joy_mask, joy_inj;
 wire [10:0] joy_l11 = {ext_l[4], ext_l[1], ext_l[0], ext_l[3], ext_l[2], joy_l};   // Minimig order, 1 = pressed
 wire [10:0] joy_r11 = {ext_r[4], ext_r[1], ext_r[0], ext_r[3], ext_r[2], joy_r};
 
@@ -444,8 +446,8 @@ minimig minimig
 
 	// input: Next left port -> Amiga joystick port, right -> mouse port
 	// [10:6] CD32 pad: play, L (rev), R (fwd), green, yellow (Mega Drive Start/Mode, Y, Z, A, X)
-	._joy1        (~{5'd0, joy_r11 & ~joy_mask[21:11]}),
-	._joy2        (~{5'd0, joy_l11 & ~joy_mask[10:0]}),
+	._joy1        (~{5'd0, (joy_r11 & ~joy_mask[21:11]) | joy_inj[21:11]}),
+	._joy2        (~{5'd0, (joy_l11 & ~joy_mask[10:0]) | joy_inj[10:0]}),
 	._joy3        (16'hFFFF),
 	._joy4        (16'hFFFF),
 	.joya1        (16'd0),
@@ -456,6 +458,7 @@ minimig minimig
 	.kbd_mouse_data(kbd_mouse_data),
 	.pwr_led      (pwr_led),
 	.fdd_led      (fdd_led),
+	.fdd_step     (fdd_step),
 	.hdd_led      (),
 	.rtc          (65'd0),
 
@@ -635,6 +638,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.pi_use         (pi_use),
 	.cd_speed       (cd_speed),
 	.cache_test     (cache_test),
+	.drive_snd      (drive_snd),
 	.pi_setup       (pi_setup),
 	.pi_latch       (pi_latch),
 	.pi_status      ({pi_big, pi_present, pi_txd_s[1]}),
@@ -660,6 +664,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.cdda_flush     (cdda_flush),
 	.joy_raw        ({joy_r11, joy_l11}),
 	.joy_mask       (joy_mask),
+	.joy_inj        (joy_inj),
 	.video_cfg      (video_cfg),
 	.misc           (misc)
 );
@@ -809,7 +814,14 @@ end
 // Paula (and the CD32's CD audio, at half level each so the sum cannot clip)
 // through the Amiga's own filters and the stereo mix, to 48 kHz samples for
 // HDMI and one-bit streams for the jack: see audio_filter.v
-wire signed [15:0] paula_raw_l = {ldata, 1'b0}, paula_raw_r = {rdata, 1'b0};
+// the drive sounds are mixed in here (saturating), to go through the same filters
+wire signed [15:0] click;
+drive_click dclick (.clk(clk_sys), .step(fdd_step), .level(drive_snd), .out(click));
+wire signed [16:0] mix_l = $signed({ldata, 1'b0}) + click, mix_r = $signed({rdata, 1'b0}) + click;
+function signed [15:0] sat16(input signed [16:0] v);
+	sat16 = (v > 17'sd32767) ? 16'sd32767 : (v < -17'sd32768) ? -16'sd32768 : v[15:0];
+endfunction
+wire signed [15:0] paula_raw_l = sat16(mix_l), paula_raw_r = sat16(mix_r);
 
 // 48 kHz sample strobe for HDMI audio (exact on average: 48000 / 28375000)
 reg [24:0] pcm_acc = 0;

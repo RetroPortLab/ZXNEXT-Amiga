@@ -63,6 +63,7 @@ module host_soc #(
 	output reg        pi_enable = 0, // the Pi memory bridge may arm (the Pi program has been started)
 	output reg  [1:0] cd_speed = 0,    // CD32 drive: 0 its own speed, 1 twice, 2 four times, 3 no waiting
 	output reg  [2:0] cache_test = 0,  // 68020 turbo cache test: [0] no chip RAM, [1] no recent words, [2] no look-ahead
+	output reg  [1:0] drive_snd = 0,   // floppy drive sounds: 0 off, 1 quiet, 2 loud
 	output reg  [3:0] pi_setup = 4'd9, // Pi link: clocks the pins settle before REQ, and from ACK to taking data
 	output reg  [3:0] pi_latch = 4'd9,
 	output reg        pi_use = 0,      // offer the Pi memory board to the Amiga (the firmware: only with the 1 MB fast RAM)
@@ -92,6 +93,7 @@ module host_soc #(
 	// joystick buttons remapped to keys by the firmware: raw state in, mask out
 	input      [21:0] joy_raw,        // [21:11] right port, [10:0] left port (Minimig _joy bit order, 1 = pressed)
 	output reg [21:0] joy_mask = 0,   // 1 = hide this input from the Amiga
+	output reg [21:0] joy_inj = 0,    // 1 = press this input for the Amiga (a pad button moved to it)
 
 	// video options: [1:0] scanlines (0 off, 1 25 %, 2 50 %, 3 75 %), [2] HDMI fit
 	// all 754 pixels, [8:3] HDMI crop start (17 = centred), [9] status boxes
@@ -318,8 +320,9 @@ always @(posedge clk) begin
 				6'h11: begin tst_we <= 0; tst_req_t <= ~tst_req_t; end
 				6'h18: begin burst_n <= mem_wdata[9:0]; bidx <= 0; bout_v <= 0; bcrc <= 0; end
 				6'h19: joy_mask <= mem_wdata[21:0];
+				6'h1F: joy_inj  <= mem_wdata[21:0];
 				6'h1B: video_cfg <= mem_wdata[15:0];
-				6'h1E: begin cd_speed <= mem_wdata[1:0]; cache_test <= mem_wdata[6:4]; end
+				6'h1E: begin cd_speed <= mem_wdata[1:0]; cache_test <= mem_wdata[6:4]; drive_snd <= mem_wdata[9:8]; end
 				6'h13: ak_cs <= mem_wdata[3:0];
 				6'h14: begin ak_din <= mem_wdata[15:0]; ak_wr <= 1; end
 				6'h16: begin cdda_din <= mem_wdata[15:0]; cdda_wr <= 1; end

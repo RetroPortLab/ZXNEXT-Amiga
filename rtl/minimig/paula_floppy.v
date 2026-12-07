@@ -105,6 +105,7 @@ module paula_floppy
 	output reg [15:0] IO_DOUT,
 
 	output        fdd_led,			//disk activity LED, active when DMA is on
+	output        fdd_step,			//a step pulse to a drive that is there (for the drive sounds)
 	input	[1:0]   floppy_drives,	//floppy drive number
 
 	// fifo / track display
@@ -365,6 +366,9 @@ assign  _track0 =&(_selx | _dsktrack0);
 
 //track control
 assign track = {dsktrack[sel],~side};
+
+// a step pulse (rising edge of _step) to a selected drive that is connected
+assign fdd_step = clk7_en & ~_selx & _step & ~_step_del & (sel <= drives);
 
 always @(posedge clk) begin
   if (clk7_en) begin

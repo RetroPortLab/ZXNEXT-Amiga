@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.52"
+#define VERSION "NEXTAmiga 0.12.53"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -81,7 +81,9 @@ static const char *const cdspeed_names[4] = { "normal", "2x", "4x", "maximum" };
 // not held, 2 no recent words, 3 no look-ahead
 static uint8_t ctest;
 static const char *const ctest_names[4] = { "normal", "no chip RAM", "no recent words", "no look-ahead" };
-static void cd_speed_reg(void) { CD_SPEED = cdspeed | (ctest ? 1u << (3 + ctest) : 0); }
+static uint8_t drivesnd;             // floppy drive sounds: 0 off, 1 quiet, 2 loud
+static const char *const drivesnd_names[3] = { "off", "quiet", "loud" };
+static void cd_speed_reg(void) { CD_SPEED = cdspeed | (ctest ? 1u << (3 + ctest) : 0) | (drivesnd << 8); }
 static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
 static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
 // Pi link timing, in 35 ns clocks (config file only): how long the pins settle
@@ -149,7 +151,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "cpu=%u\n", cputype);                  f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi64m=%u\n", pi64);                   f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "fspeed=%u\nfdrives=%u\nntsc=%u\npadmode=%u\n", fspeed, fdrives, ntsc, padmode); f_write(&f, line, strlen(line), &n);
-	snprintf_(line, sizeof(line), "fastchip=%u\nfastkick=%u\ncdspeed=%u\n", fastchip, fastkick, cdspeed); f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "fastchip=%u\nfastkick=%u\ncdspeed=%u\ndrivesnd=%u\n", fastchip, fastkick, cdspeed, drivesnd); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi_setup=%u\npi_latch=%u\n", pi_setup, pi_latch); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmi_audio=%u\n", hdmi_audio);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
@@ -209,6 +211,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "fastchip")) fastchip = atoi_(v) & 1;
 			else if (!strcmp(l, "fastkick")) fastkick = atoi_(v) & 1;
 			else if (!strcmp(l, "cdspeed")) cdspeed = atoi_(v) & 3;
+			else if (!strcmp(l, "drivesnd")) { drivesnd = atoi_(v); if (drivesnd > 2) drivesnd = 2; }
 			else if (!strcmp(l, "pi_setup")) pi_setup = atoi_(v) & 15;
 			else if (!strcmp(l, "pi_latch")) pi_latch = atoi_(v) & 15;
 			else if (!strcmp(l, "hdmi_audio")) hdmi_audio = v[0] != '0';
@@ -626,26 +629,126 @@ enum { T_DF0, T_DF1, T_KICK, T_HD0, T_HD1, T_CD };
 static int menu_mode, menu_sel, menu_top, file_target;
 static char cur_dir[128] = "/amiga";
 
-#define MAX_FILES 256
-// full long names, packed (a cut name can't be opened), in the 4 KB scratch
-// buffer: its other users (settings file, Kickstart key, CD cue sheet, CD32
-// save memory) never run while a file list is on screen (scratch_names)
-#define name_pool ((char *)scratch)
-#define NAME_POOL_SIZE 4096
-static int   pool_used;
-static char *file_names[MAX_FILES];
-static uint8_t file_isdir[MAX_FILES];
-static int file_count;
+// The file list takes any number of entries.  Only a window of WN of them,
+// in order (folders first, then by name), is held, in the 4 KB scratch buffer:
+// its other users (settings file, Kickstart key, CD cue sheet, CD32 save
+// memory) never run while a file list is on screen (scratch_names).  Lines
+// outside the window read the folder again.  The first nhead lines are fixed:
+// Eject, Parent folder, the other drives.
+#define WN 30                  // 30 x 132 bytes: fits the 4 KB scratch buffer
+#define NLEN (FF_MAX_LFN + 4)
+#define win_name(i) ((char *)scratch + (i) * NLEN)
+static const char *head_name[2 + FF_VOLUMES];
+static uint8_t head_dir[2 + FF_VOLUMES];     // 2 Eject, 1 a folder
+static int     nhead, n_entries, file_count;   // fixed lines, folder entries, all lines
+static int     win0, win_n;                    // the window: first entry and how many
+static uint8_t win_dir[WN], win_ord[WN];       // per slot; slot of each window place
+static char    bound[NLEN];
 
-static int add_file(const char *name, int dir)
+// folders first, then by name
+static int keycmp(int d1, const char *n1, int d2, const char *n2)
 {
-	int n = strlen(name) + 1;
-	if (file_count >= MAX_FILES || pool_used + n > NAME_POOL_SIZE) return 0;
-	file_names[file_count] = name_pool + pool_used;
-	memcpy(name_pool + pool_used, name, n);
-	pool_used += n;
-	file_isdir[file_count++] = dir;
-	return 1;
+	if (d1 != d2) return d2 - d1;
+	return strcasecmp(n1, n2);
+}
+
+// a folder entry for this list: 1 a folder, 0 a file, -1 neither
+static int list_match(FILINFO *fi)
+{
+	if (fi->fattrib & (AM_HID | AM_SYS)) return -1;
+	if (fi->fattrib & AM_DIR) return 1;
+	const char *want = file_target == T_KICK ? ".rom" : file_target == T_CD ? ".cue" : file_target >= T_HD0 ? ".hdf" : ".adf";
+	const char *ext = strrchr(fi->fname, '.');
+	if (!ext) return -1;
+	if (!strcasecmp(ext, want)) return 0;
+	if (file_target == T_CD && !strcasecmp(ext, ".iso")) return 0;
+	if (file_target == T_KICK && draft_cd32() && !strcasecmp(ext, ".cd32")) return 0;   // kick40060.CD32
+	return -1;
+}
+
+// Reads the folder into the window.  mode 0: from the first entry; 1: the
+// entries after (bdir, bound); 2: from (bdir, bound) on; 3: the entries before it.
+static void list_read(int mode, int bdir)
+{
+	DIR d; FILINFO fi;
+	int n = 0, elig = 0;
+	win_n = 0;
+	if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") == FR_OK) {
+		while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+			int dir = list_match(&fi);
+			if (dir < 0) continue;
+			n++;
+			int c = mode ? keycmp(dir, fi.fname, bdir, bound) : 1;
+			if (mode == 1 ? c <= 0 : mode == 2 ? c < 0 : mode == 3 ? c >= 0 : 0) continue;
+			elig++;
+			int p = win_n, slot;
+			while (p > 0 && keycmp(dir, fi.fname, win_dir[win_ord[p - 1]], win_name(win_ord[p - 1])) < 0) p--;
+			if (mode == 3 && win_n == WN) {              // keeps the last WN: drop the first
+				if (p == 0) continue;
+				slot = win_ord[0];
+				for (int i = 0; i < p - 1; i++) win_ord[i] = win_ord[i + 1];
+				win_ord[p - 1] = slot;
+			}
+			else {                                       // keeps the first WN: drop the last
+				if (p >= WN) continue;
+				if (win_n == WN) slot = win_ord[WN - 1];
+				else slot = win_n++;
+				for (int i = win_n - 1; i > p; i--) win_ord[i] = win_ord[i - 1];
+				win_ord[p] = slot;
+			}
+			strlcpy_(win_name(slot), fi.fname, NLEN);
+			win_dir[slot] = dir;
+		}
+		f_closedir(&d);
+	}
+	n_entries = n;
+	win0 = mode == 3 ? elig - win_n : n - elig;
+	file_count = nhead + n_entries;
+}
+
+// makes sure the window holds the lines from menu_top that are on screen,
+// read so that a few lines either side are held too
+#define WSLACK 8
+static void list_ensure(void)
+{
+	int top = menu_top > nhead ? menu_top - nhead : 0;
+	for (int guard = 0; guard < 4096; guard++) {
+		int end = menu_top + 13 - nhead;
+		if (end > n_entries) end = n_entries;
+		if (top >= end) return;
+		if (top >= win0 && end <= win0 + win_n) return;
+		if (!win_n) { list_read(0, 0); if (!win_n) return; continue; }
+		int last = win0 + win_n - 1, b, mode;
+		if (top < win0) {                         // up: the entries before one held
+			b = end + WSLACK;
+			if (b > last) b = last;
+			if (b < win0) b = win0;
+			mode = 3;
+		}
+		else if (top <= last) {                   // down: from one held on
+			b = top - WSLACK;
+			if (b < win0) b = win0;
+			mode = 2;
+		}
+		else { b = last; mode = 1; }              // further down: after the last held
+		int sl = win_ord[b - win0];
+		strlcpy_(bound, win_name(sl), NLEN);
+		list_read(mode, win_dir[sl]);
+	}
+}
+
+// line n of the list (on screen, so in the window)
+static const char *line_name(int n)
+{
+	if (n < nhead) return head_name[n];
+	int r = n - nhead - win0;
+	return r >= 0 && r < win_n ? win_name(win_ord[r]) : "";
+}
+static int line_dir(int n)
+{
+	if (n < nhead) return head_dir[n];
+	int r = n - nhead - win0;
+	return r >= 0 && r < win_n ? win_dir[win_ord[r]] : 0;
 }
 
 static const char *basename_(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
@@ -667,61 +770,52 @@ static void drive_label(char *o, char d)
 
 static void scan_dir(void)
 {
-	DIR d; FILINFO fi;
 	scratch_names = 1;
-	file_count = 0; pool_used = 0;
-	if (!at_root(cur_dir)) add_file("..", 1);
+	nhead = 0;
+	// a loaded drive gets an eject line at the top (works from a joypad too)
+	int loaded = file_target == T_CD ? cd_path[0] != 0 :
+	             file_target <= T_DF1 ? df[file_target].status != 0 :
+	             file_target >= T_HD0 ? hd_loaded(file_target - T_HD0) : 0;
+	if (loaded) { head_name[nhead] = "Eject"; head_dir[nhead++] = 2; }
+	if (!at_root(cur_dir)) { head_name[nhead] = ".."; head_dir[nhead++] = 1; }
 	else {
 		// at the top of a drive: the other drives are folders too
 		int here = (cur_dir[0] && cur_dir[1] == ':') ? cur_dir[0] - '0' : home_card;
 		static char dn[FF_VOLUMES][3];
 		for (int v = 0; v < FF_VOLUMES; v++)
-			if (card_ok[v] && v != here) { dn[v][0] = '0' + v; dn[v][1] = ':'; dn[v][2] = 0; add_file(dn[v], 1); }
+			if (card_ok[v] && v != here) { dn[v][0] = '0' + v; dn[v][1] = ':'; dn[v][2] = 0; head_name[nhead] = dn[v]; head_dir[nhead++] = 1; }
 	}
-	if (f_opendir(&d, cur_dir[0] ? cur_dir : "/") != FR_OK) return;
-	const char *want = file_target == T_KICK ? ".rom" : file_target == T_CD ? ".cue" : file_target >= T_HD0 ? ".hdf" : ".adf";
-	while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
-		if (fi.fattrib & (AM_HID | AM_SYS)) continue;
-		int dir = (fi.fattrib & AM_DIR) != 0;
-		const char *ext = strrchr(fi.fname, '.');
-		int match = ext && !strcasecmp(ext, want);
-		if (file_target == T_CD && ext && !strcasecmp(ext, ".iso")) match = 1;
-		if (file_target == T_KICK && draft_cd32() && ext && !strcasecmp(ext, ".cd32")) match = 1;   // kick40060.CD32
-		if (!dir && !match) continue;
-		if (!add_file(fi.fname, dir)) break;
-	}
-	f_closedir(&d);
-	// directories first, then by name
-	for (int i = 1; i < file_count; i++) for (int j = i; j > 0; j--) {
-		int a = j - 1, b = j;
-		if (!strcmp(file_names[a], "..")) break;
-		int swap = (file_isdir[b] > file_isdir[a]) ||
-		           (file_isdir[b] == file_isdir[a] && strcasecmp(file_names[b], file_names[a]) < 0);
-		if (!swap) break;
-		char *t = file_names[a]; file_names[a] = file_names[b]; file_names[b] = t;
-		uint8_t td = file_isdir[a]; file_isdir[a] = file_isdir[b]; file_isdir[b] = td;
-	}
-	// a loaded drive gets an eject line at the top (works from a joypad too)
-	int loaded = file_target == T_CD ? cd_path[0] != 0 :
-	             file_target <= T_DF1 ? df[file_target].status != 0 :
-	             file_target >= T_HD0 ? hd_loaded(file_target - T_HD0) : 0;
-	if (loaded && file_count < MAX_FILES) {
-		static char ej[] = "<< Eject >>";
-		for (int i = file_count; i > 0; i--) { file_names[i] = file_names[i - 1]; file_isdir[i] = file_isdir[i - 1]; }
-		file_names[0] = ej; file_isdir[0] = 2; file_count++;
-	}
+	list_read(0, 0);
 }
 
 enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM, MI_EXTRAM, MI_CPU, MI_VIDEO, MI_OPTS, MI_SYS, MI_RESET, MAIN_ITEMS };
-// options page: three settings, then the joystick port's inputs as keys
-enum { OI_SWAP, OI_HDMI, OI_MIX, OI_MAP0, OPT_ITEMS = OI_MAP0 + JI_COUNT };
+// controls page (it scrolls): three settings, the Amiga joystick's functions
+// with the pad buttons that do them, four pad buttons as keys, and defaults
+#define KEY_ROWS 4
+enum { OI_SWAP, OI_HDMI, OI_MIX, OI_FN0, OI_KEY0 = OI_FN0 + JI_COUNT, OI_DEF = OI_KEY0 + KEY_ROWS, OPT_ITEMS };
 enum { VI_SCAN, VI_FIT, VI_HPOS, VI_VGA, VI_BOXES, VID_ITEMS };
 // drives and system page; the last three are the 68020's and the CD32's (AGA core)
-enum { SI_FSPEED, SI_FDRIVES, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SI_CTEST, SYS_ITEMS_ALL };
+enum { SI_FSPEED, SI_FDRIVES, SI_DSND, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SI_CTEST, SYS_ITEMS_ALL };
 #define SYS_ITEMS (aga_build ? SYS_ITEMS_ALL : SI_FCHIP)
 static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)", "dark (75%)" };
-static const char *const ji_names[JI_COUNT] = { "Right", "Left", "Down", "Up", "Fire 1 (B)", "Fire 2 (C)", "Pad X", "Pad A", "Pad Z", "Pad Y", "Pad Start" };
-static int capture_item = -1;
+// the functions in the order shown, and their names
+static const uint8_t fn_order[JI_COUNT] = { JI_FIRE1, JI_FIRE2, JI_UP, JI_DOWN, JI_LEFT, JI_RIGHT, JI_START, JI_Y, JI_Z, JI_A, JI_X };
+static const char *const fn_names[JI_COUNT] = { "Right", "Left", "Down", "Up", "Fire 1", "Fire 2", "CD32 Yellow", "CD32 Green", "CD32 Forward", "CD32 Reverse", "CD32 Play" };
+// the pad's buttons (Mega Drive names)
+static const char *const pad_names[JI_COUNT] = { "Right", "Left", "Down", "Up", "B", "C", "X", "A", "Z", "Y", "Start" };
+static int capture_item = -1;        // the row waiting: for a pad button, or for a key then a button
+static uint8_t capture_key = 0xFF;   // key row: the Amiga key taken, waiting for the button
+static int opt_top;                  // controls page: first row on screen
+
+// what input i does: 0x80|f joystick function f, or an Amiga key
+static uint8_t input_does(int i) { return keymap[i] == JOYMAP_NONE ? (JOYMAP_JOY | i) : keymap[i]; }
+// the k-th input moved to a key, or -1
+static int key_row_input(int k)
+{
+	for (int i = 0; i < JI_COUNT; i++) if (keymap[i] < 0x68 && k-- == 0) return i;
+	return -1;
+}
+static void joymap_changed(void) { set_misc(); input_set_joymap(keymap, !joyswap); cfg_save(); }
 
 // a main menu line whose value is a file name: it scrolls when selected
 static void item_name(int l, const char *icon, const char *label, const char *value, int sel)
@@ -849,6 +943,7 @@ static void draw_menu(void)
 			switch (i) {
 			case SI_FSPEED:  osd_item(l, IC_FLOPPY, "Floppy speed", fspeed ? "turbo" : "normal", sel, 1); break;
 			case SI_FDRIVES: osd_item(l, IC_FLOPPY, "Floppy drives", fdrives == 1 ? "DF0 only" : "DF0 and DF1", sel, 1); break;
+			case SI_DSND:    osd_item(l, IC_AUDIO, "Drive sounds", drivesnd_names[drivesnd], sel, 1); break;
 			case SI_TV:      osd_item(l, IC_VIDEO, "TV standard", ntsc ? "NTSC" : "PAL", sel, 1); break;
 			case SI_PAD:     osd_item(l, IC_JOYSTICK, "Controllers", cd32 ? "CD32 pads (CD32)" : padmode ? "CD32 pads" : "joysticks", sel, !cd32); break;
 			case SI_FCHIP:   osd_item(l, IC_CPU, "68020 chip RAM", fastchip ? "fast" : "at bus speed", sel, 1); break;
@@ -857,26 +952,45 @@ static void draw_menu(void)
 			case SI_CTEST:   osd_item(l, IC_CPU, "Cache test", ctest_names[ctest], sel, 1); break;
 			}
 		}
-		osd_rule(1 + SI_FDRIVES); osd_rule(1 + SI_PAD); if (aga_build) { osd_rule(1 + SI_FKICK); osd_rule(1 + SI_CDSPEED); }
+		osd_rule(1 + SI_DSND); osd_rule(1 + SI_PAD); if (aga_build) { osd_rule(1 + SI_FKICK); osd_rule(1 + SI_CDSPEED); }
 		draw_footer(menu_sel == SI_FSPEED ? "Turbo: some disks will not load" :
+		            menu_sel == SI_DSND   ? "Clicks as the drive head steps" :
 		            menu_sel == SI_PAD    ? "\x1e \x1f change   Esc back" :
 		            menu_sel == SI_CDSPEED ? "Faster: video and music may skip" :
 		                                    "Used from the next reset", 0);
 	}
 	else if (menu_mode == M_OPTS) {
 		draw_title("Controls and audio");
-		for (int i = 0; i < OPT_ITEMS; i++) {
-			int sel = i == menu_sel, l = 1 + i;
+		for (int l = 1; l <= 14; l++) {
+			int i = opt_top + l - 1, sel = i == menu_sel;
+			if (i >= OPT_ITEMS) break;
 			if (i == OI_SWAP) osd_item(l, IC_JOYSTICK, "Ports", joyswap ? "Next 1 = Amiga 2" : "Next 2 = Amiga 2", sel, 1);
 			else if (i == OI_HDMI) osd_item(l, IC_AUDIO, "HDMI audio", hdmi_audio ? "on" : "off (DVI)", sel, 1);
 			else if (i == OI_MIX) osd_item(l, IC_AUDIO, "Stereo mix", mix_names[stereo_mix], sel, 1);
-			else {
-				int j = i - OI_MAP0;
-				osd_item(l, IC_KEYBOARD, ji_names[j], i == capture_item ? "press a key" : amiga_key_name(keymap[j]), sel, 0);
+			else if (i < OI_KEY0) {
+				int f = fn_order[i - OI_FN0];
+				char b[40]; b[0] = 0;
+				for (int j = 0; j < JI_COUNT; j++)
+					if (input_does(j) == (JOYMAP_JOY | f)) { if (b[0]) strlcat_(b, " ", sizeof(b)); strlcat_(b, pad_names[j], sizeof(b)); }
+				osd_item(l, IC_JOYSTICK, fn_names[f], i == capture_item ? "press a button" : b[0] ? b : "none", sel, 0);
 			}
+			else if (i < OI_DEF) {
+				char lab[8], b[40];
+				int j = key_row_input(i - OI_KEY0);
+				snprintf_(lab, sizeof(lab), "Key %d", i - OI_KEY0 + 1);
+				if (i == capture_item) snprintf_(b, sizeof(b), capture_key == 0xFF ? "press a key" : "%s: press button", amiga_key_name(capture_key));
+				else if (j >= 0) snprintf_(b, sizeof(b), "%s on %s", amiga_key_name(keymap[j]), pad_names[j]);
+				else strcpy(b, "none");
+				osd_item(l, IC_KEYBOARD, lab, b, sel, 0);
+			}
+			else osd_item(l, IC_RESET, "Default buttons", 0, sel, 0);
+			if (i == OI_MIX || i == OI_KEY0 - 1 || i == OI_DEF - 1) osd_rule(l);
 		}
-		osd_rule(1 + OI_MIX);
-		draw_footer(capture_item >= 0 ? "Press the Amiga key to use" : menu_sel >= OI_MAP0 ? "Enter set key   Del joystick" : "\x1e \x1f change   Esc back", 0);
+		osd_scrollbar(1, 14, opt_top, 14, OPT_ITEMS);
+		draw_footer(capture_item >= 0 ? (capture_key == 0xFF && menu_sel >= OI_KEY0 ? "Press the Amiga key   Esc cancel" : "Press the pad button   Esc cancel") :
+		            menu_sel >= OI_FN0 && menu_sel < OI_KEY0 ? "Enter listen   Del default" :
+		            menu_sel >= OI_KEY0 && menu_sel < OI_DEF ? "Enter set   Del clear" :
+		            menu_sel == OI_DEF ? "Enter: every button as it was" : "\x1e \x1f change   Esc back", 0);
 	}
 	else {
 		const char *what = file_target == T_KICK ? "Kickstart" : file_target == T_CD ? "CD" :
@@ -886,12 +1000,13 @@ static void draw_menu(void)
 		for (int i = 0; i < 13; i++) {
 			int n = menu_top + i;
 			if (n >= file_count) break;
-			const char *ic = file_isdir[n] == 2 ? IC_EJECT : file_isdir[n] ? (strcmp(file_names[n], "..") ? IC_FOLDER : IC_PARENT) :
+			const char *fn = line_name(n);
+			int fd = line_dir(n), head = n < nhead;
+			const char *ic = fd == 2 ? IC_EJECT : fd ? (head && !strcmp(fn, "..") ? IC_PARENT : IC_FOLDER) :
 			                 file_target == T_CD ? IC_CD : file_target >= T_HD0 ? IC_HDD : file_target == T_KICK ? IC_KICK : IC_FLOPPY;
 			char dl[24];
-			if (is_card_name(file_names[n])) drive_label(dl, file_names[n][0]);
-			const char *nm = file_isdir[n] == 2 ? "Eject" : !strcmp(file_names[n], "..") ? "Parent folder" :
-			                 is_card_name(file_names[n]) ? dl : file_names[n];
+			if (head && is_card_name(fn)) drive_label(dl, fn[0]);
+			const char *nm = head && !strcmp(fn, "..") ? "Parent folder" : head && is_card_name(fn) ? dl : fn;
 			strlcpy_(v, nm, 29);                 // 28 columns; a longer name scrolls when selected
 			osd_item(2 + i, ic, v, 0, n == menu_sel, 0);
 			if (n == menu_sel) scroll_set(2 + i, 3, 28, nm);
@@ -920,6 +1035,7 @@ static void open_files(int target)
 static void menu_open(void)
 {
 	input_release_all();
+	input_capture(0); input_listen(0); capture_item = -1; capture_key = 0xFF;
 	ide_log_save();
 	menu_mode = M_MAIN; menu_sel = 0;
 	draft_xfer(0); pending = 0;
@@ -1016,7 +1132,7 @@ static void menu_key(int k)
 				pi64 = 0;
 				machine = -1; extram = (extram + 1) % (aga_build ? 4 : 3); break;
 			case MI_CPU:     if (aga_build) { machine = -1; cputype = (cputype + 1) & 3; } break;
-			case MI_OPTS: if (k == MK_ENTER || k == MK_RIGHT) { menu_mode = M_OPTS; menu_sel = 0; capture_item = -1; } break;
+			case MI_OPTS: if (k == MK_ENTER || k == MK_RIGHT) { menu_mode = M_OPTS; menu_sel = opt_top = 0; capture_item = -1; capture_key = 0xFF; } break;
 			case MI_VIDEO: if (k == MK_ENTER || k == MK_RIGHT) { menu_mode = M_VIDEO; menu_sel = 0; } break;
 			case MI_RESET:
 				if (pending) {
@@ -1059,6 +1175,7 @@ static void menu_key(int k)
 			switch (menu_sel) {
 			case SI_FSPEED:  fspeed ^= 1; set_floppy(); break;                 // at once
 			case SI_FDRIVES: fdrives = 3 - fdrives; break;                    // these three: at the next reset
+			case SI_DSND:    drivesnd = (drivesnd + (k == MK_LEFT ? 2 : 1)) % 3; cd_speed_reg(); break;   // at once
 			case SI_TV:      ntsc ^= 1; break;
 			case SI_PAD:     if (!cd32) { padmode ^= 1; apply_joystick(); } break;   // at once
 			case SI_FCHIP:   fastchip ^= 1; break;
@@ -1072,25 +1189,40 @@ static void menu_key(int k)
 	}
 	else if (menu_mode == M_OPTS) {
 		if (capture_item >= 0) {
-			if (k & MK_KEY) {
-				keymap[capture_item - OI_MAP0] = k & 0x7F;
-				capture_item = -1;
-				set_misc();
-				input_set_joymap(keymap, !joyswap);
-				cfg_save();
+			int key_row = capture_item >= OI_KEY0;
+			if (k == MK_ESC || k == MK_BACK) { capture_item = -1; capture_key = 0xFF; input_capture(0); input_listen(0); }
+			else if (key_row && capture_key == 0xFF) {
+				if (k & MK_KEY) { capture_key = k & 0x7F; input_listen(1); }          // now the button
 			}
-			else if (k == MK_ESC) { capture_item = -1; input_capture(0); }   // fire 2 / C on a pad: leave it as it was
+			else if (k & MK_PAD) {
+				int b = k & 0x1F;
+				if (key_row) {
+					int old = key_row_input(capture_item - OI_KEY0);
+					if (old >= 0) keymap[old] = JOYMAP_NONE;
+					keymap[b] = capture_key;
+				}
+				else {
+					int f = fn_order[capture_item - OI_FN0];
+					keymap[b] = b == f ? JOYMAP_NONE : (JOYMAP_JOY | f);
+				}
+				capture_item = -1; capture_key = 0xFF;
+				joymap_changed();
+			}
 		}
 		else switch (k) {
 		case MK_UP:   menu_sel = (menu_sel + OPT_ITEMS - 1) % OPT_ITEMS; break;
 		case MK_DOWN: menu_sel = (menu_sel + 1) % OPT_ITEMS; break;
 		case MK_ESC:  menu_mode = M_MAIN; menu_sel = MI_OPTS; break;
 		case MK_BACK:
-			if (menu_sel >= OI_MAP0) {
-				keymap[menu_sel - OI_MAP0] = JOYMAP_NONE;
-				set_misc();
-				input_set_joymap(keymap, !joyswap);
-				cfg_save();
+			if (menu_sel >= OI_FN0 && menu_sel < OI_KEY0) {         // this function back to its own button
+				int f = fn_order[menu_sel - OI_FN0];
+				for (int j = 0; j < JI_COUNT; j++) if (keymap[j] == (JOYMAP_JOY | f)) keymap[j] = JOYMAP_NONE;
+				keymap[f] = JOYMAP_NONE;
+				joymap_changed();
+			}
+			else if (menu_sel >= OI_KEY0 && menu_sel < OI_DEF) {
+				int j = key_row_input(menu_sel - OI_KEY0);
+				if (j >= 0) { keymap[j] = JOYMAP_NONE; joymap_changed(); }
 			}
 			else { menu_mode = M_MAIN; menu_sel = MI_OPTS; }
 			break;
@@ -1098,9 +1230,14 @@ static void menu_key(int k)
 			if (menu_sel == OI_SWAP) { joyswap ^= 1; apply_joystick(); cfg_save(); }
 			else if (menu_sel == OI_HDMI) { hdmi_audio ^= 1; set_misc(); cfg_save(); }
 			else if (menu_sel == OI_MIX) { stereo_mix = (stereo_mix + (k == MK_LEFT ? 3 : 1)) & 3; spi_uio_cmd8(UIO_MM2_AUD, stereo_mix); cfg_save(); }
-			else if (k == MK_ENTER) { capture_item = menu_sel; input_capture(1); }
+			else if (k != MK_ENTER) break;
+			else if (menu_sel == OI_DEF) { memset(keymap, JOYMAP_NONE, sizeof(keymap)); joymap_changed(); }
+			else if (menu_sel >= OI_KEY0) { capture_item = menu_sel; capture_key = 0xFF; input_capture(1); }
+			else { capture_item = menu_sel; input_listen(1); }
 			break;
 		}
+		if (menu_sel < opt_top) opt_top = menu_sel;
+		if (menu_sel >= opt_top + 14) opt_top = menu_sel - 13;
 	}
 	else {
 		switch (k) {
@@ -1114,7 +1251,7 @@ static void menu_key(int k)
 			break;
 		case MK_ENTER:
 			if (!file_count) break;
-			if (file_isdir[menu_sel] == 2) {   // eject
+			if (line_dir(menu_sel) == 2) {     // eject
 				if (file_target == T_CD) set_cd(0);
 				else if (file_target >= T_HD0) { draft_hd(file_target - T_HD0, 0); }
 				else EjectFloppy(&df[file_target]);
@@ -1123,22 +1260,24 @@ static void menu_key(int k)
 				menu_sel = file_target == T_CD ? MI_DF1 : file_target >= T_HD0 ? MI_HD0 + file_target - T_HD0 : file_target;
 				break;
 			}
-			if (file_isdir[menu_sel]) {
-				if (!strcmp(file_names[menu_sel], "..")) {
+			int head = menu_sel < nhead;
+			const char *fn = line_name(menu_sel);
+			if (line_dir(menu_sel)) {
+				if (head && !strcmp(fn, "..")) {
 					char *s = strrchr(cur_dir, '/');
 					if (s) *s = 0;
 				}
-				else if (is_card_name(file_names[menu_sel])) strlcpy_(cur_dir, file_names[menu_sel], sizeof(cur_dir));
+				else if (head && is_card_name(fn)) strlcpy_(cur_dir, fn, sizeof(cur_dir));
 				else {
 					strlcat_(cur_dir, "/", sizeof(cur_dir));
-					strlcat_(cur_dir, file_names[menu_sel], sizeof(cur_dir));
+					strlcat_(cur_dir, fn, sizeof(cur_dir));
 				}
 				menu_sel = menu_top = 0;
 				scan_dir();
 			}
 			else {
 				char path[PATH_LEN];
-				snprintf_(path, sizeof(path), "%s/%s", cur_dir, file_names[menu_sel]);
+				snprintf_(path, sizeof(path), "%s/%s", cur_dir, fn);
 				if (file_target == T_KICK) {
 					draft_xfer(1);
 					if (!cd32) machine = -1;
@@ -1158,14 +1297,22 @@ static void menu_key(int k)
 			}
 			break;
 		default:
-			// jump to the first entry starting with a typed letter
-			if (k > 0 && k < 0x100)
-				for (int i = 0; i < file_count; i++)
-					if (tolower(file_names[i][0]) == k) { menu_sel = i; break; }
+			// jump to the first folder, else the first file, starting with a typed letter
+			if (k > ' ' && k < 0x7F && n_entries) {
+				for (int d = 1; d >= 0; d--) {
+					bound[0] = k; bound[1] = 0;
+					list_read(2, d);
+					if (win_n && win_dir[win_ord[0]] == d && tolower(win_name(win_ord[0])[0]) == tolower(k)) {
+						menu_sel = menu_top = nhead + win0;
+						break;
+					}
+				}
+			}
 			break;
 		}
 		if (menu_sel < menu_top) menu_top = menu_sel;
 		if (menu_sel >= menu_top + 13) menu_top = menu_sel - 12;
+		if (menu_mode == M_FILES) list_ensure();
 	}
 	draw_menu();
 }

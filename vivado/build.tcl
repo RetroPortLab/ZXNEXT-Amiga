@@ -71,6 +71,7 @@ read_verilog [list \
 	$root/next/host_ide.v \
 	$root/next/next_io.v \
 	$root/next/audio_filter.v \
+	$root/next/drive_click.v \
 	$root/next/host_soc.v \
 	$root/next/picorv32.v \
 	$root/next/osd.v \

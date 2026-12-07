@@ -207,6 +207,7 @@ module minimig
 	input   [7:0] kbd_mouse_data,
 	output 	     pwr_led,     // power led
 	output 	     fdd_led,     // disk activity LED, active when DMA is on
+	output 	     fdd_step,    // a drive's head stepped (drive sounds)
 	output 	     hdd_led,
 	input  [64:0] rtc,
 
@@ -516,6 +517,7 @@ paula PAULA1
 	._wprot(_wprot),
 	.index(index),
 	.fdd_led(fdd_led),
+	.fdd_step(fdd_step),
 	.IO_ENA(IO_FPGA),
 	.IO_STROBE(IO_STROBE),
 	.IO_WAIT(IO_WAIT_PAULA),
