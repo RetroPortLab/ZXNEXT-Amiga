@@ -1,6 +1,6 @@
-# AmigaNext: Amiga cores for the ZX Spectrum Next KS2 and KS3
+# NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
-AmigaNext turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
+NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
 It is a port of MiSTer's Minimig core, by Mike Cottrell. This is version 0.12.50.
 
 There are two cores; install both, side by side.
@@ -319,7 +319,7 @@ set argv aga; source build.tcl
 ```
 
 The second line builds the A500 core, the third the AGA core. A good build
-ends with **0 Critical Warnings** and `AmigaNext: wrote ... (A500 core)` or
+ends with **0 Critical Warnings** and `NEXTAmiga: wrote ... (A500 core)` or
 `(AGA core)`.
 
 | Core | Output file |
@@ -343,7 +343,7 @@ An Issue 5 board loads extra cores from files named `core3.bit`.
 4. Hold **C** while doing a hard reset, choose the core, and flash it. When updating, choose **Update** (or **Update and start**): the Next runs the copy in its flash, so a new `core3.bit` does nothing until it is flashed.
 5. Start it from the same screen, or from NextZXOS with `.CORE`.
 
-The menu's title bar shows the version (**AmigaNext 0.12.16**) on the left and the
+The menu's title bar shows the version (**NEXTAmiga 0.12.16**) on the left and the
 core on the right (**A500**, **AGA** or **CD32**). To return to NextZXOS, hold the Next's **Reset** button for 2 seconds.
 
 ## The menu
