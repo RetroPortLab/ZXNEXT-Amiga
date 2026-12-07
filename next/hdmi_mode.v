@@ -37,7 +37,13 @@ module hdmi_mode
 	output reg [10:0] pt_htot = 11'd1032,
 	output reg  [9:0] pt_vtot = 10'd565,
 	output reg [10:0] pt_hact = 11'd800,
-	output reg  [9:0] pt_vact = 10'd512
+	output reg  [9:0] pt_vact = 10'd512,
+	// for the menu: what has been seen since dbg_clr
+	input             dbg_clr,
+	output reg  [7:0] dbg_changes = 0,     // HDMI mode changes (each restarts HDMI)
+	output reg  [7:0] dbg_bypass = 0,      // times the line doubler started passing lines through
+	output reg [15:0] dbg_fmin = 16'hFFFF, // shortest and longest frame, in clk_sys / 16
+	output reg [15:0] dbg_fmax = 0
 );
 
 // clk_sys per frame: PAL 624-626 x 908 = 566592-568408,
@@ -46,6 +52,7 @@ localparam [19:0] PAL_MIN  = 20'd545000, PAL_MAX  = 20'd590000;
 localparam [19:0] NTSC_MIN = 20'd455000, NTSC_MAX = 20'd500000;
 
 reg  [1:0] vs_s = 0;
+reg        byp_d = 0;
 reg        vs_d = 0;
 reg [19:0] fp = 0;
 reg  [1:0] prev = 2'd3;
@@ -112,6 +119,8 @@ always @(posedge clk) begin
 
 	if (vs_s[1] & ~vs_d) begin
 		fp        <= 0;
+		if (fp[19:4] < dbg_fmin) dbg_fmin <= fp[19:4];
+		if (fp[19:4] > dbg_fmax) dbg_fmax <= fp[19:4];
 		prev      <= want;
 		differs_p <= differs;
 		hlen_p    <= hlen;
@@ -122,6 +131,7 @@ always @(posedge clk) begin
 		wmax      <= 0;
 		if (!hold && ((want != mode && want == prev) || (differs && differs_p))) begin
 			hold   <= 1;
+			if (~&dbg_changes) dbg_changes <= dbg_changes + 1'd1;
 			target <= want;
 			seq    <= 0;
 			if (want == 2'd2) begin
@@ -132,6 +142,10 @@ always @(posedge clk) begin
 			end
 		end
 	end
+
+	byp_d <= bypass;
+	if (bypass & ~byp_d & ~&dbg_bypass) dbg_bypass <= dbg_bypass + 1'd1;
+	if (dbg_clr) begin dbg_changes <= 0; dbg_bypass <= 0; dbg_fmin <= 16'hFFFF; dbg_fmax <= 0; end
 
 	if (hold) begin
 		seq <= seq + 1'd1;
