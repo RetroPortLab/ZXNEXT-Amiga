@@ -62,6 +62,7 @@ module host_soc #(
 	output reg        pi_uart = 0,   // the UART goes to the Pi's serial console
 	output reg        pi_enable = 0, // the Pi memory bridge may arm (the Pi program has been started)
 	output reg  [1:0] cd_speed = 0,    // CD32 drive: 0 its own speed, 1 twice, 2 four times, 3 no waiting
+	output reg  [2:0] cache_test = 0,  // 68020 turbo cache test: [0] no chip RAM, [1] no recent words, [2] no look-ahead
 	output reg  [3:0] pi_setup = 4'd9, // Pi link: clocks the pins settle before REQ, and from ACK to taking data
 	output reg  [3:0] pi_latch = 4'd9,
 	output reg        pi_use = 0,      // offer the Pi memory board to the Amiga (the firmware: only with the 1 MB fast RAM)
@@ -318,7 +319,7 @@ always @(posedge clk) begin
 				6'h18: begin burst_n <= mem_wdata[9:0]; bidx <= 0; bout_v <= 0; bcrc <= 0; end
 				6'h19: joy_mask <= mem_wdata[21:0];
 				6'h1B: video_cfg <= mem_wdata[15:0];
-				6'h1E: cd_speed <= mem_wdata[1:0];
+				6'h1E: begin cd_speed <= mem_wdata[1:0]; cache_test <= mem_wdata[6:4]; end
 				6'h13: ak_cs <= mem_wdata[3:0];
 				6'h14: begin ak_din <= mem_wdata[15:0]; ak_wr <= 1; end
 				6'h16: begin cdda_din <= mem_wdata[15:0]; cdda_wr <= 1; end

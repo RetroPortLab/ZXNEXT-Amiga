@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.51"
+#define VERSION "NEXTAmiga 0.12.52"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -77,6 +77,11 @@ static uint8_t fastchip = 1;         // 68020: chip RAM read past the chip bus
 static uint8_t fastkick = 1;         // 68020: Kickstart read past the chip bus
 static uint8_t cdspeed;              // CD32 drive: 0 normal, 1 x2, 2 x4, 3 as fast as it can be read
 static const char *const cdspeed_names[4] = { "normal", "2x", "4x", "maximum" };
+// a test of the 68020 turbo cache, not saved: from the next reset, 1 chip RAM
+// not held, 2 no recent words, 3 no look-ahead
+static uint8_t ctest;
+static const char *const ctest_names[4] = { "normal", "no chip RAM", "no recent words", "no look-ahead" };
+static void cd_speed_reg(void) { CD_SPEED = cdspeed | (ctest ? 1u << (3 + ctest) : 0); }
 static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
 static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
 // Pi link timing, in 35 ns clocks (config file only): how long the pins settle
@@ -423,7 +428,7 @@ static void apply_config(int reload_kick)
 	spi_uio_cmd8(UIO_MM2_CHIP, chipset | (ntsc ? 0x02 : 0));
 	pi_ctrl(pi_ctl);                           // which Pi board the Amiga finds when it starts
 	set_floppy();
-	CD_SPEED = cdspeed;
+	cd_speed_reg();
 
 	if (reload_kick) {
 		rstval |= SPI_RST_CPU | SPI_CPU_HLT;
@@ -712,7 +717,7 @@ enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM,
 enum { OI_SWAP, OI_HDMI, OI_MIX, OI_MAP0, OPT_ITEMS = OI_MAP0 + JI_COUNT };
 enum { VI_SCAN, VI_FIT, VI_HPOS, VI_VGA, VI_BOXES, VID_ITEMS };
 // drives and system page; the last three are the 68020's and the CD32's (AGA core)
-enum { SI_FSPEED, SI_FDRIVES, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SYS_ITEMS_ALL };
+enum { SI_FSPEED, SI_FDRIVES, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SI_CTEST, SYS_ITEMS_ALL };
 #define SYS_ITEMS (aga_build ? SYS_ITEMS_ALL : SI_FCHIP)
 static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)", "dark (75%)" };
 static const char *const ji_names[JI_COUNT] = { "Right", "Left", "Down", "Up", "Fire 1 (B)", "Fire 2 (C)", "Pad X", "Pad A", "Pad Z", "Pad Y", "Pad Start" };
@@ -849,9 +854,10 @@ static void draw_menu(void)
 			case SI_FCHIP:   osd_item(l, IC_CPU, "68020 chip RAM", fastchip ? "fast" : "at bus speed", sel, 1); break;
 			case SI_FKICK:   osd_item(l, IC_CPU, "68020 Kickstart", fastkick ? "fast" : "at bus speed", sel, 1); break;
 			case SI_CDSPEED: osd_item(l, IC_CD, "CD speed", cdspeed_names[cdspeed], sel, 1); break;
+			case SI_CTEST:   osd_item(l, IC_CPU, "Cache test", ctest_names[ctest], sel, 1); break;
 			}
 		}
-		osd_rule(1 + SI_FDRIVES); osd_rule(1 + SI_PAD); if (aga_build) osd_rule(1 + SI_FKICK);
+		osd_rule(1 + SI_FDRIVES); osd_rule(1 + SI_PAD); if (aga_build) { osd_rule(1 + SI_FKICK); osd_rule(1 + SI_CDSPEED); }
 		draw_footer(menu_sel == SI_FSPEED ? "Turbo: some disks will not load" :
 		            menu_sel == SI_PAD    ? "\x1e \x1f change   Esc back" :
 		            menu_sel == SI_CDSPEED ? "Faster: video and music may skip" :
@@ -1057,7 +1063,8 @@ static void menu_key(int k)
 			case SI_PAD:     if (!cd32) { padmode ^= 1; apply_joystick(); } break;   // at once
 			case SI_FCHIP:   fastchip ^= 1; break;
 			case SI_FKICK:   fastkick ^= 1; break;
-			case SI_CDSPEED: cdspeed = (cdspeed + (k == MK_LEFT ? 3 : 1)) & 3; CD_SPEED = cdspeed; break;   // at once
+			case SI_CDSPEED: cdspeed = (cdspeed + (k == MK_LEFT ? 3 : 1)) & 3; cd_speed_reg(); break;   // at once
+			case SI_CTEST:   ctest = (ctest + (k == MK_LEFT ? 3 : 1)) & 3; cd_speed_reg(); break;     // at the next reset
 			}
 			cfg_save();
 			break;

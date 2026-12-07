@@ -35,7 +35,7 @@
 #define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes
 #define SPI_BURST   REG(0x18)   // write: receive N bytes (0xFF out); read: next 32-bit word, first byte in [7:0]
 #define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16
-#define CD_SPEED    REG(0x1E)   // write: CD32 drive speed, 0 its own, 1 x2, 2 x4, 3 no waiting
+#define CD_SPEED    REG(0x1E)   // write: [1:0] CD32 drive speed, 0 its own, 1 x2, 2 x4, 3 no waiting; [6:4] 68020 cache test (no chip RAM, no recent words, no look-ahead), taken at the Amiga's reset
 #define PI_CTRL     REG(0x1D)   // write [0] UART to the Pi's serial console, [1] let the Pi memory bridge arm, [2] offer 64 MB if the Pi program has it, [3] offer the board at all, [11:8] and [15:12] link timing (clocks before REQ, clocks from ACK to data); read [0] Pi serial idle high, [1] Pi memory running, [2] with 64 MB
 
 #define AKCS_CMD 0x1

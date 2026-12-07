@@ -71,6 +71,7 @@ module cpu_tg68k
 
 	// the cache's words: 4096 x 36 of block RAM, answered a clock after it is asked
 	input             cache_on,       // the RAM is the cache's (not a CD32)
+	input       [2:0] cache_test,     // taken at reset: [0] chip RAM not held, [1] no recent words, [2] no look-ahead
 	output     [11:0] cm_addr,
 	output            cm_we,
 	output     [35:0] cm_din,
@@ -164,6 +165,10 @@ always @(posedge clk) begin
 	end
 end
 
+// the cache test, changed only while the Amiga is in reset (the cache is emptied then)
+reg [2:0] ct = 0;
+always @(posedge clk) if (~reset_n) ct <= cache_test;
+
 wire cchip = turbochip_d & (cpustate == 2'b00 | dcache_d);
 // Kickstart is read-only and never touched by DMA, so data reads from it
 // take the SRAM path as well as instruction fetches
@@ -233,7 +238,7 @@ wire   [13:0] c_tag = {sel_piram & pi_is_z3, cpu_addr[25:13]};      // A25:A24 a
 reg  [CB-1:0] c_clr = 0;
 wire          pirom = sel_piram & pi_is_z3 & (cpu_addr[25:6] == 20'd1);   // the 64 MB board's ROM: not held here
 wire          c_chip = cpu_req & ~sel_nmi_vector & sel_chipram & ~cd32_en;
-wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | c_chip | (pisel & ~pirom);
+wire          c_sel = (cpu_req & ~sel_nmi_vector & (sel_z2ram | sel_kickram)) | (c_chip & ~ct[0]) | (pisel & ~pirom);
 wire [CB-1:0] c_idx = cpu_addr[CB:1];
 wire          c_seq = (cpustate == 2'b00) | longword;               // the next word follows this one
 reg    [31:0] nfa;                                                  // the address after the last fetch
@@ -258,10 +263,10 @@ wire   [13:0] q_t   = cm_q[30:17];
 wire          q_chip = ~|q_t[13:8];                                 // a chip RAM word (A25:A21 and the Pi bit 0)
 wire          q_ok  = cm_q[16] & (~q_chip | (cvr & ~sh_d & ~(snoop_wr & (snoop_addr == qi))));
 
-assign        hit1  = reset_n & dcache_d & cache_on & la & p_ok & q_ok & (q_t == p_tag)
+assign        hit1  = reset_n & dcache_d & cache_on & ~ct[2] & la & p_ok & q_ok & (q_t == p_tag)
                     & cpu_req & wr & (cpu_addr == pa) & ~sel_nmi_vector;
 // the look-ahead was for this address and the word is not held
-wire          la_miss = la & p_ok & (cpu_addr == pa) & ~(q_ok & (q_t == p_tag));
+wire          la_miss = ~ct[2] & la & p_ok & (cpu_addr == pa) & ~(q_ok & (q_t == p_tag));
 assign        c_hit = reset_n & dcache_d & cache_on & lk & c_sel & wr & q_ok & (q_t == c_tag);
 // a read the cache may answer waits for its answer before it goes to the SRAM or the Pi
 wire          c_look = dcache_d & cache_on & c_sel & wr;
@@ -340,11 +345,11 @@ always @(*) begin
 	r_q = 16'd0;
 	for (rj = 0; rj < RN; rj = rj + 1) r_q = r_q | (r_d[rj] & {16{r_m[rj]}});
 end
-assign hitr = reset_n & dcache_d & cpu_req & wr & (|r_m) & ~sel_nmi_vector;
+assign hitr = reset_n & dcache_d & ~ct[1] & cpu_req & wr & (|r_m) & ~sel_nmi_vector;
 
 wire sel_kickaddr = !cpu_addr[31:24] && (&cpu_addr[23:19] || cpu_addr[23:19] == 5'b11100);
 // taken in: a read from what the cache holds that waited, as the CPU takes its word
-wire r_ins = adv_mem & wr & c_sel & ~hit1 & ~(|r_m)
+wire r_ins = ~ct[1] & adv_mem & wr & c_sel & ~hit1 & ~(|r_m)
            & ~(c_chip & (snoop_wr | sn_d | fill_dirty));
 
 always @(posedge clk) begin

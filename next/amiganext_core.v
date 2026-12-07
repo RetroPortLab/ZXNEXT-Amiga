@@ -129,6 +129,7 @@ wire [15:0] cdda_l, cdda_r;
 
 wire        soc_uart_tx, pi_uart, pi_enable, pi_want64, pi_use;
 wire  [1:0] cd_speed;
+wire  [2:0] cache_test;
 wire  [3:0] pi_setup, pi_latch;     // control CPU UART, and whether it goes to the Pi
 
 wire [11:0] cm_addr;                // the cache's block RAM (cache_ram, below)
@@ -160,6 +161,7 @@ cpu_tg68k cpu
 	.snoop_wr   (~_ram_we & (~_ram_bhe | ~_ram_ble) & (ram_address[22:21] == 2'b00)),
 	.snoop_addr (ram_address[12:1]),
 	.cache_on   (~cd32_en),
+	.cache_test (cache_test),
 	.cm_addr    (cm_addr),
 	.cm_we      (cm_we),
 	.cm_din     (cm_din),
@@ -632,6 +634,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.pi_want64      (pi_want64),
 	.pi_use         (pi_use),
 	.cd_speed       (cd_speed),
+	.cache_test     (cache_test),
 	.pi_setup       (pi_setup),
 	.pi_latch       (pi_latch),
 	.pi_status      ({pi_big, pi_present, pi_txd_s[1]}),
