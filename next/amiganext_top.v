@@ -92,10 +92,24 @@ assign flash_cs_n_o = 1'b1;
 wire clk_sys, clk_114, clk_ph, clk_pix, clk_pix5, locked, locked_hdmi;
 
 wire pix_ntsc, pix_pt, hdmi_hold;
+wire pal_beam, ntsc_clk_en;
+
+// An NTSC screen runs the Amiga from the NTSC clock (see clocks.v), once
+// Agnus has stayed in NTSC beam timing for about 37 ms (and PAL the same
+// way back), as a real NTSC Amiga runs from its own crystal.
+reg        sys_ntsc = 0;
+reg [19:0] ns_cnt = 0;
+wire       want_ntsc = ~pal_beam & ntsc_clk_en;
+always @(posedge clk_sys) begin
+	if (want_ntsc == sys_ntsc) ns_cnt <= 0;
+	else if (&ns_cnt) begin sys_ntsc <= want_ntsc; ns_cnt <= 0; end
+	else ns_cnt <= ns_cnt + 1'd1;
+end
 
 clocks clocks
 (
 	.clk_50  (clock_50_i),
+	.sys_ntsc(sys_ntsc),
 	.clk_sys (clk_sys),
 	.clk_114 (clk_114),
 	.clk_ph  (clk_ph),
@@ -148,6 +162,7 @@ amiganext_core core
 (
 	.clk_sys     (clk_sys),
 	.clk_114     (clk_114),
+	.sys_ntsc    (sys_ntsc),
 	.reset       (reset),
 	.sram_a      (ram_addr_o),
 	.sram_dout   (sram_dout),
@@ -193,6 +208,8 @@ amiganext_core core
 	.pcm_ce      (pcm_ce),
 	.misc        (misc),
 	.video_cfg   (video_cfg),
+	.pal_beam    (pal_beam),
+	.ntsc_clk_en (ntsc_clk_en),
 	.pi_in       (accel_io),
 	.pi_out      (pi_out),
 	.pi_oe       (pi_oe)
@@ -272,6 +289,7 @@ hdmi_576p hdmi
 	.clk_x5  (clk_pix5),
 	.ntsc    (pix_ntsc),
 	.pt      (pix_pt),
+	.sys_ntsc(sys_ntsc),
 	.pt_htot (pt_htot),
 	.pt_vtot (pt_vtot),
 	.pt_hact (pt_hact),

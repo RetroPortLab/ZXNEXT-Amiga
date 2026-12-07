@@ -7,6 +7,7 @@ module amiganext_core
 (
 	input         clk_sys,      // 28.375 MHz
 	input         clk_114,      // 4 x clk_sys, same MMCM
+	input         sys_ntsc,     // clk_sys is the NTSC clock (28.625 MHz), not 28.375 MHz
 	input         reset,
 
 	// SRAM (tristate handled by the board top)
@@ -67,6 +68,8 @@ module amiganext_core
 
 	output  [7:0] misc,
 	output [15:0] video_cfg,
+	output        pal_beam,          // the Amiga is in PAL beam timing (else NTSC)
+	output        ntsc_clk_en,       // menu setting: run NTSC screens from the NTSC clock
 
 	// Raspberry Pi accelerator header (AGA build: Pi memory board)
 	input  [27:0] pi_in,
@@ -459,6 +462,7 @@ minimig minimig
 	.pwr_led      (pwr_led),
 	.fdd_led      (fdd_led),
 	.fdd_step     (fdd_step),
+	.pal_beam     (pal_beam),
 	.hdd_led      (),
 	.rtc          (65'd0),
 
@@ -639,6 +643,7 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.cd_speed       (cd_speed),
 	.cache_test     (cache_test),
 	.drive_snd      (drive_snd),
+	.ntsc_clk_en    (ntsc_clk_en),
 	.pi_setup       (pi_setup),
 	.pi_latch       (pi_latch),
 	.pi_status      ({pi_big, pi_present, pi_txd_s[1]}),
@@ -823,13 +828,15 @@ function signed [15:0] sat16(input signed [16:0] v);
 endfunction
 wire signed [15:0] paula_raw_l = sat16(mix_l), paula_raw_r = sat16(mix_r);
 
-// 48 kHz sample strobe for HDMI audio (exact on average: 48000 / 28375000)
+// 48 kHz sample strobe for HDMI audio (exact on average: 48000 / 28375000,
+// or 48000 / 28625000 while clk_sys is the NTSC clock)
 reg [24:0] pcm_acc = 0;
 reg        pcm_req = 0;
+wire [24:0] pcm_mod = sys_ntsc ? 25'd28625000 : 25'd28375000;
 always @(posedge clk_sys) begin
 	pcm_req <= 0;
-	if (pcm_acc >= 25'd28375000 - 25'd48000) begin
-		pcm_acc <= pcm_acc + 25'd48000 - 25'd28375000;
+	if (pcm_acc >= pcm_mod - 25'd48000) begin
+		pcm_acc <= pcm_acc + 25'd48000 - pcm_mod;
 		pcm_req <= 1;
 	end
 	else pcm_acc <= pcm_acc + 25'd48000;

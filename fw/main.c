@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.55"
+#define VERSION "NEXTAmiga 0.12.56"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -82,8 +82,9 @@ static const char *const cdspeed_names[4] = { "normal", "2x", "4x", "maximum" };
 static uint8_t ctest;
 static const char *const ctest_names[4] = { "normal", "no chip RAM", "no recent words", "no look-ahead" };
 static uint8_t drivesnd;             // floppy drive sounds: 0 off, 1 quiet, 2 loud
+static uint8_t ntscclk = 1;          // NTSC screens from the NTSC clock (else the PAL clock throughout)
 static const char *const drivesnd_names[3] = { "off", "quiet", "loud" };
-static void cd_speed_reg(void) { CD_SPEED = cdspeed | (ctest ? 1u << (3 + ctest) : 0) | (drivesnd << 8); }
+static void cd_speed_reg(void) { CD_SPEED = cdspeed | (ctest ? 1u << (3 + ctest) : 0) | (drivesnd << 8) | (ntscclk ? 0 : 1u << 10); }
 static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
 static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
 // Pi link timing, in 35 ns clocks (config file only): how long the pins settle
@@ -151,7 +152,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "cpu=%u\n", cputype);                  f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi64m=%u\n", pi64);                   f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "fspeed=%u\nfdrives=%u\nntsc=%u\npadmode=%u\n", fspeed, fdrives, ntsc, padmode); f_write(&f, line, strlen(line), &n);
-	snprintf_(line, sizeof(line), "fastchip=%u\nfastkick=%u\ncdspeed=%u\ndrivesnd=%u\n", fastchip, fastkick, cdspeed, drivesnd); f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "fastchip=%u\nfastkick=%u\ncdspeed=%u\ndrivesnd=%u\nntscclk=%u\n", fastchip, fastkick, cdspeed, drivesnd, ntscclk); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "pi_setup=%u\npi_latch=%u\n", pi_setup, pi_latch); f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmi_audio=%u\n", hdmi_audio);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
@@ -212,6 +213,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "fastkick")) fastkick = atoi_(v) & 1;
 			else if (!strcmp(l, "cdspeed")) cdspeed = atoi_(v) & 3;
 			else if (!strcmp(l, "drivesnd")) { drivesnd = atoi_(v); if (drivesnd > 2) drivesnd = 2; }
+			else if (!strcmp(l, "ntscclk")) ntscclk = atoi_(v) != 0;
 			else if (!strcmp(l, "pi_setup")) pi_setup = atoi_(v) & 15;
 			else if (!strcmp(l, "pi_latch")) pi_latch = atoi_(v) & 15;
 			else if (!strcmp(l, "hdmi_audio")) hdmi_audio = v[0] != '0';
@@ -795,7 +797,7 @@ enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM,
 enum { OI_SWAP, OI_HDMI, OI_MIX, OI_FN0, OI_KEY0 = OI_FN0 + JI_COUNT, OI_DEF = OI_KEY0 + KEY_ROWS, OPT_ITEMS };
 enum { VI_SCAN, VI_FIT, VI_HPOS, VI_VGA, VI_BOXES, VID_ITEMS };
 // drives and system page; the last three are the 68020's and the CD32's (AGA core)
-enum { SI_FSPEED, SI_FDRIVES, SI_DSND, SI_TV, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SI_CTEST, SYS_ITEMS_ALL };
+enum { SI_FSPEED, SI_FDRIVES, SI_DSND, SI_TV, SI_NCLK, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SI_CTEST, SYS_ITEMS_ALL };
 #define SYS_ITEMS (aga_build ? SYS_ITEMS_ALL : SI_FCHIP)
 static const char *const scan_names[4] = { "off", "light (25%)", "medium (50%)", "dark (75%)" };
 // the functions in the order shown, and their names
@@ -945,6 +947,7 @@ static void draw_menu(void)
 			case SI_FDRIVES: osd_item(l, IC_FLOPPY, "Floppy drives", fdrives == 1 ? "DF0 only" : "DF0 and DF1", sel, 1); break;
 			case SI_DSND:    osd_item(l, IC_AUDIO, "Drive sounds", drivesnd_names[drivesnd], sel, 1); break;
 			case SI_TV:      osd_item(l, IC_VIDEO, "TV standard", ntsc ? "NTSC" : "PAL", sel, 1); break;
+			case SI_NCLK:    osd_item(l, IC_VIDEO, "NTSC clock", ntscclk ? "NTSC" : "PAL", sel, 1); break;
 			case SI_PAD:     osd_item(l, IC_JOYSTICK, "Controllers", cd32 ? "CD32 pads (CD32)" : padmode ? "CD32 pads" : "joysticks", sel, !cd32); break;
 			case SI_FCHIP:   osd_item(l, IC_CPU, "68020 chip RAM", fastchip ? "fast" : "at bus speed", sel, 1); break;
 			case SI_FKICK:   osd_item(l, IC_CPU, "68020 Kickstart", fastkick ? "fast" : "at bus speed", sel, 1); break;
@@ -955,6 +958,7 @@ static void draw_menu(void)
 		osd_rule(1 + SI_DSND); osd_rule(1 + SI_PAD); if (aga_build) { osd_rule(1 + SI_FKICK); osd_rule(1 + SI_CDSPEED); }
 		draw_footer(menu_sel == SI_FSPEED ? "Turbo: some disks will not load" :
 		            menu_sel == SI_DSND   ? "Clicks as the drive head steps" :
+		            menu_sel == SI_NCLK   ? "NTSC: standard 480p over HDMI" :
 		            menu_sel == SI_PAD    ? "\x1e \x1f change   Esc back" :
 		            menu_sel == SI_CDSPEED ? "Faster: video and music may skip" :
 		                                    "Used from the next reset", 0);
@@ -1177,6 +1181,7 @@ static void menu_key(int k)
 			case SI_FDRIVES: fdrives = 3 - fdrives; break;                    // these three: at the next reset
 			case SI_DSND:    drivesnd = (drivesnd + (k == MK_LEFT ? 2 : 1)) % 3; cd_speed_reg(); break;   // at once
 			case SI_TV:      ntsc ^= 1; break;
+			case SI_NCLK:    ntscclk ^= 1; cd_speed_reg(); break;   // at once
 			case SI_PAD:     if (!cd32) { padmode ^= 1; apply_joystick(); } break;   // at once
 			case SI_FCHIP:   fastchip ^= 1; break;
 			case SI_FKICK:   fastkick ^= 1; break;

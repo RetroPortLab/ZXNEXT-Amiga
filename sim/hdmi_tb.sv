@@ -30,16 +30,28 @@ wire clk_x5  = pt ? clk_x5_t  : ntsc ? clk_x5_n  : clk_x5_p;
 initial begin
 	#7000;
 	forever begin
+`ifdef NTSC_CLK
+		repeat (5) begin #3425.816 clk_x5_t = ~clk_x5_t; end
+`else
 		repeat (5) begin #3456 clk_x5_t = ~clk_x5_t; end
+`endif
 		clk_pix_t = ~clk_pix_t;
 	end
 end
 // NTSC pair: clk_sys x 33/35 (26.7536 MHz) and five times that
 initial forever begin
+`ifdef NTSC_CLK
+	repeat (5) begin #3633.44 clk_x5_n = ~clk_x5_n; end   // from the NTSC clock (28.625 MHz)
+`else
 	repeat (5) begin #3665.454545 clk_x5_n = ~clk_x5_n; end
+`endif
 	clk_pix_n = ~clk_pix_n;
 end
+`ifdef NTSC_CLK
+always #17129.08 clk_sys = ~clk_sys;               // the NTSC clock: 28.625 / 28.375 faster
+`else
 always #17280 clk_sys = ~clk_sys;                  // 34.56 ns  (216 units)
+`endif
 initial forever begin                               // 36.32 ns  (227 units), x5 aligned
 	repeat (5) begin #3632 clk_x5_p = ~clk_x5_p; end
 	clk_pix_p = ~clk_pix_p;
@@ -102,7 +114,11 @@ initial #1000000 rst = 0;
 reg [24:0] pacc = 0; reg pcm_ce = 0; reg [15:0] saw = 0;
 always @(posedge clk_sys) begin
 	pcm_ce <= 0;
+`ifdef NTSC_CLK
+	if (pacc >= 25'd28625000 - 25'd48000) begin pacc <= pacc + 25'd48000 - 25'd28625000; pcm_ce <= 1; saw <= saw + 16'd1000; end
+`else
 	if (pacc >= 25'd28375000 - 25'd48000) begin pacc <= pacc + 25'd48000 - 25'd28375000; pcm_ce <= 1; saw <= saw + 16'd1000; end
+`endif
 	else pacc <= pacc + 25'd48000;
 end
 
@@ -115,6 +131,11 @@ hdmi_576p dut (
 	.ntsc(ntsc), .pt(pt), .pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact),
 	.clk_sys(clk_sys), .rgb_in(rgb_in), .de_in(de_in), .vs_in(vs_in),
 	.pcm_l(saw), .pcm_r(~saw), .pcm_ce(pcm_ce), .dvi_mode(1'b0),
+`ifdef NTSC_CLK
+	.sys_ntsc(1'b1),
+`else
+	.sys_ntsc(1'b0),
+`endif
 `ifdef HDMI_FIT
 	.fit(1'b1), .crop(6'd0),
 `else

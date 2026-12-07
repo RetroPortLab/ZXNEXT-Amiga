@@ -230,6 +230,7 @@ amiganext_core core
 (
 	.clk_sys     (clk_sys),
 	.clk_114     (clk_114),
+	.sys_ntsc    (1'b0),
 	.reset       (reset),
 	.sram_a      (sram_a),
 	.sram_dout   (sram_dout),

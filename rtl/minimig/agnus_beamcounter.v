@@ -53,7 +53,8 @@ module agnus_beamcounter
 	output reg        vbl_int,        // vertical interrupt request (for Paula)
 	output      [8:0] htotal_out,     // video line length
 	output            harddis_out,
-	output            varbeamen_out
+	output            varbeamen_out,
+	output            pal_out         // PAL beam timing (BEAMCON0 PAL bit)
 );
 
 //register names and adresses		
@@ -162,6 +163,7 @@ end
 
 //BEAMCON0 register
 reg pal;	// pal mode switch
+assign pal_out = pal;
 always @(posedge clk) begin
 	if (clk7_en) begin
 		if (reset)

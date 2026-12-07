@@ -21,7 +21,7 @@ create_clock -period 20.000 -name clk50 [get_ports clock_50_i]
 # MiSTer's Minimig.sdc.  The c1 sampler itself keeps the single-cycle check,
 # and so does the sampler of the CPU port's request (req_s): a request is
 # acted on one clk_114 after it is seen there.
-set clk_sys [get_clocks -of_objects [get_pins clocks/mmcm/CLKOUT1]]
+set clk_sys [get_clocks -of_objects [get_pins {clocks/mmcm/CLKOUT1 clocks/mmcmn/CLKOUT1}]]
 set sram_regs [get_cells -hier -filter {NAME =~ core/sram/* && IS_SEQUENTIAL && NAME !~ core/sram/c1_d* && NAME !~ core/sram/req_s*}]
 set_multicycle_path -setup 2 -from $clk_sys -to $sram_regs
 set_multicycle_path -hold  1 -from $clk_sys -to $sram_regs
@@ -42,13 +42,23 @@ set_false_path -to   [get_ports {accel_io*}]
 # 28.375/141.875 MHz (the Amiga's own timing), one pair at a time through clock muxes. Crossings from clk_sys are a line
 # buffer and toggle synchronisers, so the two domains are asynchronous.
 set_clock_groups -asynchronous \
-  -group [get_clocks -of_objects [get_pins clocks/mmcm/CLKOUT*]] \
+  -group [get_clocks -of_objects [get_pins {clocks/mmcm/CLKOUT* clocks/mmcmn/CLKOUT*}]] \
   -group [get_clocks -of_objects [get_pins {clocks/pll/CLKOUT* clocks/plln/CLKOUT* clocks/pllp/CLKOUT*}]]
 set_clock_groups -physically_exclusive \
   -group [get_clocks -of_objects [get_pins clocks/pll/CLKOUT*]] \
   -group [get_clocks -of_objects [get_pins clocks/plln/CLKOUT*]] \
   -group [get_clocks -of_objects [get_pins clocks/pllp/CLKOUT*]]
 set_false_path -to [get_pins {clocks/bp0/S clocks/bp1/S clocks/bq0/S clocks/bq1/S}]
+
+# The Amiga's clocks come from one of two MMCMs, PAL (28.375 MHz) or NTSC
+# (28.625 MHz), through clock muxes: never both at once, and so are the HDMI
+# clocks made from clk_sys.  The mux select and the HDMI PLL restart
+# (clocks/ns_s) are asynchronous.
+set_clock_groups -physically_exclusive \
+  -group [get_clocks -include_generated_clocks -of_objects [get_pins clocks/mmcm/CLKOUT*]] \
+  -group [get_clocks -include_generated_clocks -of_objects [get_pins clocks/mmcmn/CLKOUT*]]
+set_false_path -to [get_pins {clocks/bs0/S clocks/bs1/S clocks/bs3/S}]
+set_false_path -to [get_cells -hier -filter {NAME =~ clocks/ns_s_reg[0]}]
 
 
 # ---- pins

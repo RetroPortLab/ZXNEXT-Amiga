@@ -1,18 +1,25 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.55.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.56.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.55; a release zip may be a version or two behind it).
+(the source here is 0.12.56; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.56:** NTSC screens over HDMI work on more TVs and monitors. When the Amiga
+shows an NTSC screen (NTSC games, AmigaVision's menu), it now runs from a true NTSC clock, as a
+real NTSC Amiga does, so the 720x480 picture is at the standard rate. Before, some screens
+stayed black (the sound still played on the audio jack). NTSC games also run at their proper
+60 Hz speed. If a screen worked before and not now, set **NTSC clock** to *PAL* on the
+Drives and system page to go back to the old behaviour.
 
 **New in 0.12.55:** fixed a solid block (a sprite) showing in some games, such as
 Turrican II, on the AGA core with 68020 turbo and fast chip RAM. The 68020's cache now
@@ -415,7 +422,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo (turbo: chip RAM data on the fast path, and the cache) |
 | Video | Scanlines, HDMI width and position, VGA mode, status boxes |
 | Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), the pad's buttons (press the button to set it), pad buttons as keys, default buttons |
-| Drives and system | Floppy speed and drives, drive sounds, PAL or NTSC, joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart, the CD32's drive speed |
+| Drives and system | Floppy speed and drives, drive sounds, PAL or NTSC, the NTSC clock, joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart, the CD32's drive speed |
 | Reset Amiga | With changes waiting this reads **Apply changes and reset**; Esc or the menu button closes the menu and drops them |
 
 To eject a floppy, CD or hard disk, press Delete on its line, or press Enter on it and choose **Eject** at the top of the file list (handy from a joypad). File lists show the folder you are in and a scroll bar, take folders of any size, and jump to the first entry starting with a letter you type. For a CD32 game that asks for another disc, choose the next disc's `.cue` the same way; the game sees the disc being swapped. Settings save themselves.

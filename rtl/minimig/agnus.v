@@ -85,6 +85,7 @@ module agnus
 	output  [8:0] htotal,          // video line length
 	output        harddis,
 	output        varbeamen,
+	output        pal,             // PAL beam timing (BEAMCON0 PAL bit)
 	output        int3,            // blitter finished interrupt (to Paula)
 	input   [3:0] audio_dmal,      // audio dma data transfer request (from Paula)
 	input   [3:0] audio_dmas,      // audio dma location pointer restart (from Paula)
@@ -473,7 +474,8 @@ agnus_beamcounter  bc1
 	.vbl_int(vbl_int),
 	.htotal_out(htotal),
 	.harddis_out(harddis),
-	.varbeamen_out(varbeamen)
+	.varbeamen_out(varbeamen),
+	.pal_out(pal)
 );
 
 //horizontal strobe for Denise

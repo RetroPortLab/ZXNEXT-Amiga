@@ -208,6 +208,7 @@ module minimig
 	output 	     pwr_led,     // power led
 	output 	     fdd_led,     // disk activity LED, active when DMA is on
 	output 	     fdd_step,    // a drive's head stepped (drive sounds)
+	output 	     pal_beam,    // Agnus is in PAL beam timing (BEAMCON0 PAL bit)
 	output 	     hdd_led,
 	input  [64:0] rtc,
 
@@ -468,6 +469,7 @@ agnus AGNUS1
 	.htotal(htotal),
 	.harddis(harddis),
 	.varbeamen(varbeamen),
+	.pal(pal_beam),
 	.int3(int3),
 	.audio_dmal(audio_dmal),
 	.audio_dmas(audio_dmas),

@@ -32,6 +32,7 @@ module hdmi_576p
 	input         dvi_mode,
 	input         ntsc,         // from hdmi_mode: 480p, and clk_pix is the NTSC clock
 	input         pt,           // from hdmi_mode: the Amiga's own timing, and clk_pix = clk_sys in frequency
+	input         sys_ntsc,     // clk_sys is the NTSC clock (28.625 MHz), so are the clocks that follow it
 	input  [10:0] pt_htot,      // that timing (constant while pt is in use): clocks per line,
 	input   [9:0] pt_vtot,      // lines per frame,
 	input  [10:0] pt_hact,      // picture width
@@ -111,9 +112,12 @@ localparam [19:0] NTSC_MIN = 20'd435000, NTSC_MAX = 20'd465000;   // 524 x 858 =
 reg   [1:0] ntsc_s = 0;
 reg   [1:0] pt_ss = 0;
 reg         m480 = 0;                       // 0: 576p, 1: 480p (changes only while in reset)
+reg   [1:0] sn_s = 0;
+reg         mns = 0;                        // clk_sys is the NTSC clock (likewise)
 reg         mpt = 0;                        // the Amiga's own timing (changes only while in reset)
 always @(posedge clk_pix) begin
 	ntsc_s <= {ntsc_s[0], ntsc}; m480 <= ntsc_s[1];
+	sn_s <= {sn_s[0], sys_ntsc}; mns <= sn_s[1];
 	pt_ss  <= {pt_ss[0], pt};    mpt  <= pt_ss[1];
 end
 // own timing: sync 16 clocks after the picture, vertical sync a quarter of the way into the blanking
@@ -188,11 +192,12 @@ always @(posedge clk_pix) begin
 end
 
 // 48 kHz sample enable from 27 MHz (27000000 / 48000 = 562.5)
-// PAL: 27 MHz / 48 kHz = 1125/2.  NTSC: 26.7536 MHz / 48 kHz = 62425/112.
-// Own timing: 28.375 MHz / 48 kHz = 28375/48.
+// PAL: 27 MHz / 48 kHz = 1125/2.  NTSC: 26.7536 MHz / 48 kHz = 62425/112,
+// from the NTSC clock 26.98929 MHz / 48 kHz = 62975/112.
+// Own timing: 28.375 MHz / 48 kHz = 28375/48 (NTSC clock: 28625/48).
 reg [16:0] acc = 0;
-wire [16:0] a_step = mpt ? 17'd48    : m480 ? 17'd112   : 17'd2;
-wire [16:0] a_mod  = mpt ? 17'd28375 : m480 ? 17'd62425 : 17'd1125;
+wire [16:0] a_step = mpt ? 17'd48 : m480 ? 17'd112 : 17'd2;
+wire [16:0] a_mod  = mpt ? (mns ? 17'd28625 : 17'd28375) : m480 ? (mns ? 17'd62975 : 17'd62425) : 17'd1125;
 reg        audio_ce = 0;
 always @(posedge clk_pix) begin
 	audio_ce <= 0;
