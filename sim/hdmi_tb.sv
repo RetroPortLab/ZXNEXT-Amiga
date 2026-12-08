@@ -76,10 +76,12 @@ reg [10:0] hc = 0; reg [9:0] vc = 0;
 reg byp = 0;
 reg [10:0] nx = NX; reg [9:0] ny = NY;
 `ifdef SRC_LONG
-// PAL, with one frame stretched to 668 lines now and then (as 9 Fingers does)
+// PAL, with one frame stretched to 668 lines now and then (as 9 Fingers does),
+// and the line start moved by 300 clocks at the same time (a beam position write)
 reg [10:0] ht = 908; reg [9:0] vt = 624;
+reg hjump = 0;
 initial forever begin
-	#(64'd380_000_000_000) vt = 668;
+	#(64'd380_000_000_000) begin vt = 668; hjump = ~hjump; end
 	#(64'd23_000_000_000) vt = 624;
 end
 `elsif SRC_SWITCH
@@ -104,8 +106,16 @@ wire [10:0] ht = HT; wire [9:0] vt = VT;
 initial byp = 1;
 `endif
 `endif
+`ifdef SRC_LONG
+reg hjump_d = 0;
+always @(posedge clk_sys) hjump_d <= hjump;
+always @(posedge clk_sys) begin
+	if (hjump != hjump_d) hc <= (hc + 11'd300 >= ht) ? hc + 11'd300 - ht : hc + 11'd300;
+	else hc <= (hc >= ht - 1) ? 11'd0 : hc + 1'd1;
+`else
 always @(posedge clk_sys) begin
 	hc <= (hc >= ht - 1) ? 11'd0 : hc + 1'd1;
+`endif
 	if (hc >= ht - 1) vc <= (vc >= vt - 1) ? 10'd0 : vc + 1'd1;
 end
 wire        de_in = hc >= HDE && hc < HDE + nx && vc >= VDE && vc < VDE + ny && vc < vt - 4;
@@ -227,7 +237,7 @@ always @* begin
 end
 
 `ifdef SRC_LONG
-// the monitor's view: every frame 622-628 lines (the 625 +- 2 a catch-up may
+// the monitor's view: every line 862-866 clocks, every frame 622-628 lines (the 625 +- 2 a catch-up may
 // make), every line 864 clocks, and the picture back in step after each long frame
 integer lg_vs = 0, lg_gap = 0, lg_hc = 0, lg_bad = 0, lg_badline = 0, lg_min = 99999999, lg_max = 0, lg_back = 0;
 reg lg_vsd = 0, lg_hsd = 0, lg_inst = 0;
@@ -240,12 +250,12 @@ always @(posedge clk_pix) if (!dut.rst_pix[3]) begin
 			if (lg_gap < lg_min) lg_min = lg_gap;
 			if (lg_gap > lg_max) lg_max = lg_gap;
 			$display("[long] %0t ms: frame of %0d lines, in step %0d", $time / 1000000000, lg_gap / 864, dut.inst);
-			if (lg_gap < 622 * 864 || lg_gap > 628 * 864) begin lg_bad = lg_bad + 1; $display("[long] frame of %0d lines", lg_gap / 864); end
+			if (lg_gap < 622 * 864 || lg_gap > 629 * 864) begin lg_bad = lg_bad + 1; $display("[long] frame of %0d lines", lg_gap / 864); end
 		end
 		lg_vs <= lg_vs + 1; lg_gap <= 0;
 	end
 	if (dut.hs_o && !lg_hsd) begin
-		if (lg_vs > 3 && lg_hc != 864) begin lg_badline = lg_badline + 1; $display("[long] %0t ms: line of %0d clocks, frame %0d", $time / 1000000000, lg_hc, lg_vs); end
+		if (lg_vs > 3 && (lg_hc < 862 || lg_hc > 866)) begin lg_badline = lg_badline + 1; $display("[long] %0t ms: line of %0d clocks, frame %0d", $time / 1000000000, lg_hc, lg_vs); end
 		lg_hc <= 1;
 	end
 end

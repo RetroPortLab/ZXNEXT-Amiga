@@ -112,8 +112,13 @@ end
 // (skipping back porch lines) until it is in step again, with the picture
 // black meanwhile.  2 lines is as much as a normal PAL screen already varies
 // (623-625); some monitors re-sync (a 1-2 s drop) on frames 16 lines long.
+// Likewise across a line: when a program moves the Amiga's beam, its lines
+// start at another point of ours, and snapping our line back would make one
+// line hundreds of clocks short or long; instead each line is made up to
+// 2 clocks shorter or longer until the line start is in step, picture black.
 localparam LOCKH = 11'd4;
 localparam [4:0] ADJ_MAX = 5'd2;            // lines a catch-up may add to or take from one output frame
+localparam [10:0] HSTEP = 11'd2;            // clocks a catch-up may add to or take from one output line
 localparam [19:0] PAL_MIN  = 20'd520000, PAL_MAX  = 20'd560000;   // 624 x 864 = 539136
 localparam [19:0] NTSC_MIN = 20'd435000, NTSC_MAX = 20'd465000;   // 524 x 858 = 449592
 
@@ -156,6 +161,10 @@ always @(posedge clk_pix or posedge rst)
 	else     rst_pix <= {rst_pix[2:0], 1'b0};
 
 wire [9:0] dv = (LOCKV >= v) ? LOCKV - v : LOCKV + V_TOT - v;   // lines the output is behind
+reg  [10:0] hs_n = 0, hl_n = 0;             // clocks still to take from / add to lines
+wire [10:0] dh = (LOCKH + 11'd1 >= h) ? LOCKH + 11'd1 - h : LOCKH + 11'd1 + H_TOT - h;   // clocks the output is behind
+wire [10:0] hsh = (hs_n >= HSTEP) ? HSTEP : hs_n;
+wire [10:0] hlg = (hl_n >= HSTEP) ? HSTEP : hl_n;
 wire      frame_ok = mpt | (m480 ? (fp >= NTSC_MIN && fp <= NTSC_MAX) : (fp >= PAL_MIN && fp <= PAL_MAX));
 wire frame_t = sync_s[2] ^ sync_s[1];
 
@@ -164,8 +173,9 @@ always @(posedge clk_pix) begin
 	if (rst_pix[3]) locked1 <= 0;
 	if (fp != 20'hFFFFF) fp <= fp + 1'd1;
 
-	if (h >= H_TOT - 1'd1) begin
+	if (h + hsh >= H_TOT - 1'd1 + hlg) begin
 		h <= 0;
+		hs_n <= hs_n - hsh; hl_n <= hl_n - hlg;
 		if (v >= V_TOT - 1'd1) begin
 			if (rep_n != 0 && adj_n != ADJ_MAX) begin rep_n <= rep_n - 1'd1; adj_n <= adj_n + 1'd1; end   // the last blank line again
 			else begin v <= 10'd0; adj_n <= 0; end
@@ -181,11 +191,17 @@ always @(posedge clk_pix) begin
 		fp        <= 0;
 		lines_out <= lines_frame;           // quasi-static, settled for a frame
 		if (frame_ok) begin
-			if (mpt || !locked1 || dv <= 10'd2 || dv + 10'd2 >= V_TOT) begin
+			if (locked1 && !mpt && dh > 11'd3 && dh + 11'd1 < H_TOT) begin
+				// lines out of step: bring the line start back a little each line
+				inst <= 0;
+				if (dh <= {1'b0, H_TOT[10:1]}) begin hs_n <= dh; hl_n <= 0; end
+				else begin hl_n <= H_TOT - dh; hs_n <= 0; end
+			end
+			else if (mpt || !locked1 || dv <= 10'd2 || dv + 10'd2 >= V_TOT) begin
 				// a frame of the current mode, and nearly in step: lock to it
 				v <= LOCKV;
 				if (h > LOCKH + 11'd2 || h + 11'd2 < LOCKH) h <= LOCKH + 1'd1;
-				rep_n <= 0; skp_n <= 0; inst <= 1; locked1 <= 1;
+				rep_n <= 0; skp_n <= 0; hs_n <= 0; hl_n <= 0; inst <= 1; locked1 <= 1;
 			end
 			else begin
 				// out of step: catch up a little each frame
