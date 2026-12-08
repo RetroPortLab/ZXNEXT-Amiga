@@ -103,22 +103,9 @@ end
 //                    PLL, so the line buffer is crossed as in the other modes)
 // In 576p and 480p the output is re-aligned to the Amiga frame only when the
 // frame matches the mode; a frame of any other length (a mode change in
-// progress, or a program that stretches one frame) leaves the output
-// free-running, so a frame is never cut short and the monitor always gets its
-// vsync.  When the next good frame finds the output more than two lines out
-// of step, it is not snapped back (that would make one very short or long
-// frame, and some monitors drop the signal on it): instead each output frame
-// is made up to 2 lines longer (repeating its last blank line) or shorter
-// (skipping back porch lines) until it is in step again, with the picture
-// black meanwhile.  2 lines is as much as a normal PAL screen already varies
-// (623-625); some monitors re-sync (a 1-2 s drop) on frames 16 lines long.
-// Likewise across a line: when a program moves the Amiga's beam, its lines
-// start at another point of ours, and snapping our line back would make one
-// line hundreds of clocks short or long; instead each line is made up to
-// 2 clocks shorter or longer until the line start is in step, picture black.
+// progress) leaves the output free-running, so a frame is never cut short
+// and the monitor always gets its vsync.
 localparam LOCKH = 11'd4;
-localparam [4:0] ADJ_MAX = 5'd2;            // lines a catch-up may add to or take from one output frame
-localparam [10:0] HSTEP = 11'd2;            // clocks a catch-up may add to or take from one output line
 localparam [19:0] PAL_MIN  = 20'd520000, PAL_MAX  = 20'd560000;   // 624 x 864 = 539136
 localparam [19:0] NTSC_MIN = 20'd435000, NTSC_MAX = 20'd465000;   // 524 x 858 = 449592
 
@@ -150,40 +137,16 @@ reg  [9:0] v = 0;
 reg [2:0] sync_s = 0;
 reg [9:0] lines_out = 10'd574;
 reg [19:0] fp = 0;                          // clk_pix since the last Amiga frame start
-reg  [9:0] rep_n = 0, skp_n = 0;            // lines still to repeat / skip to get back in step
-reg  [4:0] adj_n = 0;                       // lines repeated or skipped in this output frame
-reg        inst = 1;                        // in step with the Amiga: the picture is shown
-reg        locked1 = 0;                     // locked since HDMI started (the first lock snaps: no monitor has locked yet)
-
-reg [3:0] rst_pix = 4'hF;
-always @(posedge clk_pix or posedge rst)
-	if (rst) rst_pix <= 4'hF;
-	else     rst_pix <= {rst_pix[2:0], 1'b0};
-
-wire [9:0] dv = (LOCKV >= v) ? LOCKV - v : LOCKV + V_TOT - v;   // lines the output is behind
-reg  [10:0] hs_n = 0, hl_n = 0;             // clocks still to take from / add to lines
-wire [10:0] dh = (LOCKH + 11'd1 >= h) ? LOCKH + 11'd1 - h : LOCKH + 11'd1 + H_TOT - h;   // clocks the output is behind
-wire [10:0] hsh = (hs_n >= HSTEP) ? HSTEP : hs_n;
-wire [10:0] hlg = (hl_n >= HSTEP) ? HSTEP : hl_n;
 wire      frame_ok = mpt | (m480 ? (fp >= NTSC_MIN && fp <= NTSC_MAX) : (fp >= PAL_MIN && fp <= PAL_MAX));
 wire frame_t = sync_s[2] ^ sync_s[1];
 
 always @(posedge clk_pix) begin
 	sync_s <= {sync_s[1:0], sync_t};
-	if (rst_pix[3]) locked1 <= 0;
 	if (fp != 20'hFFFFF) fp <= fp + 1'd1;
 
-	if (h + hsh >= H_TOT - 1'd1 + hlg) begin
+	if (h >= H_TOT - 1'd1) begin
 		h <= 0;
-		hs_n <= hs_n - hsh; hl_n <= hl_n - hlg;
-		if (v >= V_TOT - 1'd1) begin
-			if (rep_n != 0 && adj_n != ADJ_MAX) begin rep_n <= rep_n - 1'd1; adj_n <= adj_n + 1'd1; end   // the last blank line again
-			else begin v <= 10'd0; adj_n <= 0; end
-		end
-		else if (skp_n != 0 && adj_n != ADJ_MAX && v >= V_SE + 10'd2 && v + 10'd3 < V_TOT) begin
-			v <= v + 10'd2; skp_n <= skp_n - 1'd1; adj_n <= adj_n + 1'd1;                          // one back porch line less
-		end
-		else v <= v + 1'd1;
+		v <= (v >= V_TOT - 1'd1) ? 10'd0 : v + 1'd1;
 	end
 	else h <= h + 1'd1;
 
@@ -191,24 +154,9 @@ always @(posedge clk_pix) begin
 		fp        <= 0;
 		lines_out <= lines_frame;           // quasi-static, settled for a frame
 		if (frame_ok) begin
-			if (locked1 && !mpt && dh > 11'd3 && dh + 11'd1 < H_TOT) begin
-				// lines out of step: bring the line start back a little each line
-				inst <= 0;
-				if (dh <= {1'b0, H_TOT[10:1]}) begin hs_n <= dh; hl_n <= 0; end
-				else begin hl_n <= H_TOT - dh; hs_n <= 0; end
-			end
-			else if (mpt || !locked1 || dv <= 10'd2 || dv + 10'd2 >= V_TOT) begin
-				// a frame of the current mode, and nearly in step: lock to it
-				v <= LOCKV;
-				if (h > LOCKH + 11'd2 || h + 11'd2 < LOCKH) h <= LOCKH + 1'd1;
-				rep_n <= 0; skp_n <= 0; hs_n <= 0; hl_n <= 0; inst <= 1; locked1 <= 1;
-			end
-			else begin
-				// out of step: catch up a little each frame
-				inst <= 0;
-				if (dv <= {1'b0, V_TOT[9:1]}) begin skp_n <= dv; rep_n <= 0; end
-				else begin rep_n <= V_TOT - dv; skp_n <= 0; end
-			end
+			// a frame of the current mode: lock to it
+			v <= LOCKV;
+			if (h > LOCKH + 11'd2 || h + 11'd2 < LOCKH) h <= LOCKH + 1'd1;
 		end
 	end
 end
@@ -224,7 +172,7 @@ reg         de_o = 0, hs_o = 0, vs_o = 0, show = 0;
 wire        act = (h < H_ACT) && (v < V_ACT);
 always @(posedge clk_pix) begin
 	pix  <= buf_mem[{v[1:0], hr}];
-	show <= act && (mpt || (inst && v < lines_out));
+	show <= act && (mpt || v < lines_out);
 	de_o <= act;
 	hs_o <= (h >= H_SS) && (h < H_SE);
 	vs_o <= (v >= V_SS) && (v < V_SE);
@@ -258,6 +206,10 @@ always @(posedge clk_pix) begin
 end
 
 // ------------------------------------------------------------------ TMDS
+reg [3:0] rst_pix = 4'hF;
+always @(posedge clk_pix or posedge rst)
+	if (rst) rst_pix <= 4'hF;
+	else     rst_pix <= {rst_pix[2:0], 1'b0};
 
 wire [9:0] tmds0, tmds1, tmds2;
 hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VIC(17), .VIC_ALT(2)) tx

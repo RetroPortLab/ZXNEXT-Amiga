@@ -1,27 +1,20 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.60.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.61.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.60; a release zip may be a version or two behind it).
+(the source here is 0.12.61; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
 
-**New in 0.12.60:** no more HDMI drop-outs when a game or demo makes one frame longer than
-normal or moves the Amiga's beam (9 Fingers does both). The picture now goes black for about a third of a second while the
-HDMI output catches up, changing its frame length by no more than a normal screen does, so
-the monitor keeps the signal.
-
-**New in 0.12.57:** the Video page shows what the HDMI output has met since you last cleared
-it (**HDMI seen**): the mode it is in now, the shortest and longest Amiga frame, and how many
-times it changed mode. If the picture drops out, open the Video page and send a photo of it.
+**New in 0.12.61:** back to 0.12.56, as it was. The HDMI changes made after it are taken out.
 
 **New in 0.12.56:** NTSC screens over HDMI work on more TVs and monitors. When the Amiga
 shows an NTSC screen (NTSC games, AmigaVision's menu), it now runs from a true NTSC clock, as a
