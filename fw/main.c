@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.61"
+#define VERSION "NEXTAmiga 0.12.62"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -98,6 +98,7 @@ static void pi_ctrl(uint8_t v) { pi_ctl = v; PI_CTRL = v | (pi64 ? 4 : 0) | (pi_
 static const char *const mix_names[] = { "off", "25%", "50%", "mono" };
 static uint8_t scanlines;            // 0 off, 1 25 %, 2 50 %, 3 75 %
 static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 720 of HDMI
+static uint8_t hdmiclassic;          // HDMI timing as 0.12.56 and before (frames as long as the Amiga's)
 static uint8_t hpos = 17;            // HDMI crop start, 0..34 (17 = centred)
 static uint8_t statusbar;            // the bring-up boxes at the top left
 static uint8_t joyswap;              // Next left port -> Amiga port 1 instead of 2
@@ -158,7 +159,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "stereo_mix=%u\n", stereo_mix);        f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "joyswap=%u\n", joyswap);              f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "scanlines=%u\n", scanlines);          f_write(&f, line, strlen(line), &n);
-	snprintf_(line, sizeof(line), "hdmifit=%u\n", hdmifit);              f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "hdmifit=%u\nhdmiclassic=%u\n", hdmifit, hdmiclassic);              f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hpos=%u\n", hpos);                    f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "statusbar=%u\n", statusbar);          f_write(&f, line, strlen(line), &n);
 	{
@@ -221,6 +222,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "joyswap")) joyswap = v[0] == '1';
 			else if (!strcmp(l, "scanlines")) scanlines = atoi_(v) & 3;
 			else if (!strcmp(l, "hdmifit")) hdmifit = v[0] == '1';
+			else if (!strcmp(l, "hdmiclassic")) hdmiclassic = v[0] == '1';
 			else if (!strcmp(l, "hpos")) { hpos = atoi_(v); if (hpos > 34) hpos = 17; }
 			else if (!strcmp(l, "statusbar")) statusbar = v[0] == '1';
 			else if (!strcmp(l, "keymap")) {
@@ -373,7 +375,7 @@ static int find_kickstart(void)
 
 static void set_video(void)
 {
-	VIDEO = scanlines | (hdmifit << 2) | (hpos << 3) | (statusbar << 9);
+	VIDEO = scanlines | (hdmifit << 2) | (hpos << 3) | (statusbar << 9) | (hdmiclassic << 10);
 }
 
 // The Next's own video setting, as NextZXOS keeps it: scandoubler=0 is
@@ -795,7 +797,7 @@ enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM,
 // with the pad buttons that do them, four pad buttons as keys, and defaults
 #define KEY_ROWS 4
 enum { OI_SWAP, OI_HDMI, OI_MIX, OI_FN0, OI_KEY0 = OI_FN0 + JI_COUNT, OI_DEF = OI_KEY0 + KEY_ROWS, OPT_ITEMS };
-enum { VI_SCAN, VI_FIT, VI_HPOS, VI_VGA, VI_BOXES, VID_ITEMS };
+enum { VI_SCAN, VI_FIT, VI_HPOS, VI_HTIM, VI_VGA, VI_BOXES, VID_ITEMS };
 // drives and system page; the last three are the 68020's and the CD32's (AGA core)
 enum { SI_FSPEED, SI_FDRIVES, SI_DSND, SI_TV, SI_NCLK, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SI_CTEST, SYS_ITEMS_ALL };
 #define SYS_ITEMS (aga_build ? SYS_ITEMS_ALL : SI_FCHIP)
@@ -932,6 +934,7 @@ static void draw_menu(void)
 				if (hdmifit) strlcpy_(v, "(fit)", sizeof(v));
 				else snprintf_(v, sizeof(v), "%s%d", hpos > 17 ? "+" : hpos < 17 ? "-" : "", hpos > 17 ? hpos - 17 : 17 - hpos);
 				osd_item(l, IC_VIDEO, "HDMI position", v, sel, !hdmifit); break;
+			case VI_HTIM:  osd_item(l, IC_VIDEO, "HDMI timing", hdmiclassic ? "classic" : "standard", sel, 1); break;
 			case VI_VGA:   osd_item(l, IC_VIDEO, "VGA", vga_mode == 1 ? "31 kHz" : vga_mode == 2 ? "15 kHz RGB" : video15k ? "as Next: RGB" : "as Next: 31 kHz", sel, 1); break;
 			case VI_BOXES: osd_item(l, IC_VIDEO, "Status boxes", statusbar ? "on" : "off", sel, 1); break;
 			}
@@ -1162,6 +1165,7 @@ static void menu_key(int k)
 			case VI_SCAN:  scanlines = (scanlines + d) & 3; break;
 			case VI_FIT:   hdmifit ^= 1; break;
 			case VI_HPOS:  if (!hdmifit) { int p = (k == MK_ENTER) ? 17 : hpos + d; if (p >= 0 && p <= 34) hpos = p; } break;
+			case VI_HTIM:  hdmiclassic ^= 1; break;
 			case VI_VGA:   vga_mode = (vga_mode + (d < 0 ? 2 : 1)) % 3; break;
 			case VI_BOXES: statusbar ^= 1; break;
 			}

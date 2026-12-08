@@ -65,11 +65,23 @@ localparam OHT = 1032, OVT = 565, ODE = 512;
 localparam CTS_LO = 28365, CTS_HI = 28385;
 `elsif SRC_NTSC
 localparam HT = 910, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;
+`ifdef CLASSIC
 localparam OHT = 858, OVT = 524, ODE = 480;   // 480p at the NTSC pixel clock
+`else
+localparam OHT = 858, OVT = 525, ODE = 480;   // standard 480p: 525 lines
+`endif
+`ifdef NTSC_CLK
+localparam CTS_LO = 26979, CTS_HI = 26999;    // from the NTSC clock: 26.98929 MHz
+`else
 localparam CTS_LO = 26744, CTS_HI = 26764;
+`endif
 `else
 localparam HT = 908, VT = 624, HDE = 80, VDE = 30, NX = 754, NY = 566;
+`ifdef CLASSIC
 localparam OHT = 864, OVT = 624, ODE = 576;
+`else
+localparam OHT = 864, OVT = 625, ODE = 576;   // standard 576p: 625 lines
+`endif
 localparam CTS_LO = 26990, CTS_HI = 27010;
 `endif
 reg [10:0] hc = 0; reg [9:0] vc = 0;
@@ -91,6 +103,10 @@ initial begin
 	#(64'd120_000_000_000) begin ht = 900;  vt = 525; nx = 760; ny = 480; end
 	#(64'd120_000_000_000) begin ht = 908;  vt = 624; nx = 754; ny = 566; byp = 0; end
 end
+`elsif SRC_LACE
+// an interlaced screen: fields one doubled line short and one long, in turn
+wire [10:0] ht = HT; reg [9:0] vt = VT;
+always @(posedge clk_sys) if (hc >= ht - 1 && vc >= vt - 1) vt <= (vt == VT) ? VT + 10'd2 : VT;
 `else
 wire [10:0] ht = HT; wire [9:0] vt = VT;
 `ifdef SRC_PT
@@ -141,12 +157,24 @@ hdmi_576p dut (
 `else
 	.fit(1'b0), .crop(6'd17),
 `endif
+`ifdef CLASSIC
+	.classic(1'b1),
+`else
+	.classic(1'b0),
+`endif
 	.clk_pix(clk_pix), .clk_x5(clk_x5), .rst(rst | hold), .tmds_p(tp), .tmds_n(tn));
 
 // ---------------------------------------------------------------- checks
+`ifdef CLASSIC
+localparam FCHK = 2;
+`elsif SRC_PT
+localparam FCHK = 2;
+`else
+localparam FCHK = 4;                                // after the first lock
+`endif
 integer frames = 0, errs = 0, pix_ok = 0, ser_ok = 0, ser_bad = 0;
 integer hcnt = 0, lcnt = 0, hs_len = 0, vs_lines = 0, de_lines = 0, de_px = 0;
-integer line_len = 0, last_line_len = 0, frame_lines = 0;
+integer line_len = 0, last_line_len = 0, frame_lines = 0, min_hl = 9999, max_hl = 0;
 reg hs_d = 0, vs_d = 0, de_d = 0;
 reg [10:0] hp = 0; reg [9:0] vp = 0;
 
@@ -166,11 +194,18 @@ always @(posedge clk_pix) begin
 	hs_d <= dut.hs_o; vs_d <= dut.vs_o; de_d <= dut.de_o;
 	hcnt <= hcnt + 1;
 	if (dut.hs_o && !hs_d) begin
-		if (frames >= 2 && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+`ifdef CLASSIC
+		if (frames >= FCHK && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+`elsif SRC_PT
+		if (frames >= FCHK && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+`else
+		if (frames >= FCHK && (hcnt < OHT - 4 || hcnt > OHT + 4)) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+		if (frames >= FCHK) begin if (hcnt < min_hl) min_hl = hcnt; if (hcnt > max_hl) max_hl = hcnt; end
+`endif
 		hcnt <= 1; lcnt <= lcnt + 1;
 	end
 	if (dut.vs_o && !vs_d) begin
-		if (frames >= 2) begin
+		if (frames >= FCHK) begin
 			if (lcnt != OVT) begin errs = errs + 1; $display("frame %0d: %0d lines", frames, lcnt); end
 			if (de_lines != ODE) begin errs = errs + 1; $display("frame %0d: %0d DE lines", frames, de_lines); end
 		end
@@ -181,7 +216,7 @@ always @(posedge clk_pix) begin
 `endif
 	end
 	if (dut.de_o && !de_d) de_lines <= de_lines + 1;
-	if (frames >= 2 && dut.de_o) begin
+	if (frames >= FCHK && dut.de_o) begin
 		if (vp < NY) begin
 			if (dut.rgb_o !== exp_px) begin
 				errs = errs + 1;
@@ -190,6 +225,23 @@ always @(posedge clk_pix) begin
 			else pix_ok = pix_ok + 1;
 		end
 		else if (dut.rgb_o !== 0) errs = errs + 1;
+	end
+end
+
+// video guard bands: exactly two guard clocks right before every active line,
+// and none anywhere else
+integer g_run = 0, g_err = 0, g_ok = 0;
+reg [2:0] m_d = 0;
+always @(posedge clk_pix) if (!dut.rst_pix[3] && frames >= FCHK) begin
+	m_d <= dut.tx.mode;
+	if (dut.tx.mode == 3'd2) g_run <= g_run + 1;
+	else begin
+		if (dut.tx.mode == 3'd1 && m_d != 3'd1) begin
+			if (g_run != 2) begin g_err = g_err + 1; if (g_err < 6) $display("guard of %0d clocks before a line", g_run); end
+			else g_ok = g_ok + 1;
+		end
+		else if (g_run != 0) begin g_err = g_err + 1; if (g_err < 6) $display("guard of %0d clocks not followed by video", g_run); end
+		g_run <= 0;
 	end
 end
 
@@ -234,7 +286,12 @@ always @(posedge clk_pix) if (!dut.rst_pix[3]) begin
 		sw_vs <= sw_vs + 1; sw_gap <= 0;
 	end
 	if (dut.hs_o && !sw_hsd) begin
+`ifdef CLASSIC
 		if (sw_vs > 1 && sw_hc != (dut.m480 ? 858 : 864)) sw_badline = sw_badline + 1;
+`else
+		// standard timing: lines a few clocks either side of the standard length
+		if (sw_vs > 1 && (sw_hc < (dut.m480 ? 854 : 860) || sw_hc > (dut.m480 ? 862 : 868))) sw_badline = sw_badline + 1;
+`endif
 		sw_hc <= 1;
 	end
 end
@@ -274,11 +331,12 @@ initial begin
 `ifdef SRC_PT
 	#(64'd220_000_000_000);
 `else
-	#(64'd90_000_000_000);
+	#(64'd250_000_000_000);
 `endif
-	$display("frames %0d  boundaries %0d  pixels ok %0d  serial words ok %0d bad %0d  errors %0d", frames, bounds, pix_ok, ser_ok, ser_bad, errs);
+	$display("frames %0d  boundaries %0d  pixels ok %0d  serial words ok %0d bad %0d  errors %0d  lines %0d..%0d clocks", frames, bounds, pix_ok, ser_ok, ser_bad, errs, min_hl, max_hl);
 	ok = hdmi_report(CTS_LO, CTS_HI);
-	if (ok && errs == 0 && frames >= 3 && pix_ok > 800000 && ser_bad == 0 && ser_ok > 100000) $display("HDMI PASS");
+	$display("video guards ok %0d bad %0d", g_ok, g_err);
+	if (ok && errs == 0 && g_err == 0 && frames >= 3 && pix_ok > 800000 && ser_bad == 0 && ser_ok > 100000) $display("HDMI PASS");
 	else $display("HDMI FAIL");
 	$finish;
 end

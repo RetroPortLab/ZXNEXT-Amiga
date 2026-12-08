@@ -37,6 +37,7 @@ module hdmi_576p
 	input   [9:0] pt_vtot,      // lines per frame,
 	input  [10:0] pt_hact,      // picture width
 	input   [9:0] pt_vact,      // and height
+	input         classic,      // 576p/480p re-aligned to every Amiga frame (0.12.56 and before)
 	input         fit,          // squeeze all 754 Amiga pixels into 720 (nearest)
 	input   [5:0] crop,         // otherwise: first Amiga pixel shown (17 = centred)
 
@@ -132,6 +133,22 @@ wire  [9:0] V_SE  = mpt ? pt_vact + pt_vfp + 10'd4 : m480 ? 10'd495 : 10'd586;
 wire  [9:0] V_TOT = mpt ? pt_vtot          : m480 ? 10'd525 : 10'd625;
 wire  [9:0] LOCKV = V_TOT - 10'd2;          // input line 0 starts here: output line 0 is 2 lines later
 
+// Standard timing (classic = 0): every 576p frame has exactly 625 lines and
+// every 480p frame 525, as the standard says; some TVs check this.  An
+// Amiga frame is 624 or 524 doubled lines (626 or 526 for the long field of
+// an interlaced screen), so the output frame is made as long as the Amiga
+// frame by making its lines up to 4 clocks shorter or longer than 864 or
+// 858, in the blanking after the sync (hdmi_tx is told each line's length).
+// The next Amiga frame is taken to be as long as the one two frames back
+// (the same field of an interlaced screen), corrected by half the distance
+// between the output's reference point and the Amiga frame start; the
+// difference from 625 or 525 standard lines is spread over the lines by a
+// running remainder.  When the two are more than about a line apart, the
+// output re-aligns at the end of the line going out (no line or data island
+// is cut short) and the following frames take up what is left.
+//
+// Classic timing (classic = 1): the vertical counter is set at every Amiga
+// frame start, so a frame has as many lines as the Amiga frame.
 reg [10:0] h = 0;
 reg  [9:0] v = 0;
 reg [2:0] sync_s = 0;
@@ -140,24 +157,91 @@ reg [19:0] fp = 0;                          // clk_pix since the last Amiga fram
 wire      frame_ok = mpt | (m480 ? (fp >= NTSC_MIN && fp <= NTSC_MAX) : (fp >= PAL_MIN && fp <= PAL_MAX));
 wire frame_t = sync_s[2] ^ sync_s[1];
 
+reg   [1:0] cl_s = 0;
+reg         std = 0;                        // standard timing in use (576p and 480p)
+always @(posedge clk_pix) begin cl_s <= {cl_s[0], classic}; std <= ~cl_s[1] & ~mpt; end
+
+// the last frame's length less the standard 625 or 525 lines (a frame of the
+// current mode is within 20000 clocks of it), kept to +-2047: at most 4 clocks a line
+wire [15:0] nom  = m480 ? 16'd57234 : 16'd15712;     // 525 x 858 = 450450, 625 x 864 = 540000, mod 65536
+wire [15:0] d16  = fp[15:0] - nom;
+function signed [13:0] sat12(input [15:0] x);               // to -2047 .. 2047
+	sat12 = (x[15:11] == 5'b00000 || x[15:11] == 5'b11111) ? {{3{x[15]}}, x[10:0]} : x[15] ? -14'sd2047 : 14'sd2047;
+endfunction
+wire signed [13:0] b_now = sat12(d16);
+reg  signed [13:0] b_last = 0, b_prev = 0;               // the last frame, and the one before
+reg                bl_ok = 0, bp_ok = 0;
+
+reg  signed [13:0] delta = 0;               // clocks to add to the standard lines of a frame
+reg         rl_pend = 0;                    // re-align at the end of this line
+reg  signed  [3:0] extra = 0;               // clocks added to this line (-4 .. 4)
+// delta spread over the lines: step = delta x 1024 / lines (x 105/64 or 125/64,
+// 0.14% over, which the correction takes up), added each line to a 10-bit fraction
+wire signed  [7:0] kk = m480 ? 8'sd125 : 8'sd105;
+(* use_dsp = "yes" *) reg signed [21:0] stepm = 0;
+wire signed [15:0] step = stepm[21:6];
+reg   [9:0] frac = 0;
+wire signed [15:0] fsum = $signed({6'd0, frac}) + step;
+wire [10:0] h_last = H_TOT - 11'd1 + {{7{extra[3]}}, extra};
+
+// distance between the output's reference point and the Amiga frame start
+wire        refpt = (v == LOCKV) && (h == LOCKH);
+reg  [10:0] cnt = 11'h7FF;                 // clocks since the reference point, or while waiting for it, since the frame start
+reg         wait_ref = 0;
+reg         upd = 0;
+reg  signed [12:0] err = 0;
+wire signed [13:0] pred  = bp_ok ? b_prev : 14'sd0;
+wire signed [15:0] want  = pred + (err >>> 1);
+wire signed [13:0] d_n   = sat12(want);
+
 always @(posedge clk_pix) begin
 	sync_s <= {sync_s[1:0], sync_t};
 	if (fp != 20'hFFFFF) fp <= fp + 1'd1;
+	if (~&cnt) cnt <= cnt + 1'd1;
+	upd <= 0;
 
-	if (h >= H_TOT - 1'd1) begin
+	if (h >= (std ? h_last : H_TOT - 1'd1)) begin
 		h <= 0;
 		v <= (v >= V_TOT - 1'd1) ? 10'd0 : v + 1'd1;
+		if (std && rl_pend) begin v <= LOCKV + 1'd1; rl_pend <= 0; end
+		extra <= std ? fsum[13:10] : 4'sd0;
+		frac  <= fsum[9:0];
 	end
 	else h <= h + 1'd1;
+
+	stepm <= delta * kk;
+
+	if (refpt) begin
+		cnt <= 0;
+		if (wait_ref) begin wait_ref <= 0; err <= -$signed({2'b00, cnt}); upd <= 1; end
+	end
+	if (wait_ref && cnt[10]) begin
+		// more than a line late: re-align
+		wait_ref <= 0;
+		rl_pend  <= std;
+		delta    <= pred;
+	end
+	if (upd) delta <= d_n;
 
 	if (frame_t) begin
 		fp        <= 0;
 		lines_out <= lines_frame;           // quasi-static, settled for a frame
-		if (frame_ok) begin
-			// a frame of the current mode: lock to it
-			v <= LOCKV;
-			if (h > LOCKH + 11'd2 || h + 11'd2 < LOCKH) h <= LOCKH + 1'd1;
+		b_last <= b_now; bl_ok <= frame_ok;
+		b_prev <= b_last; bp_ok <= bl_ok;
+		wait_ref <= 0;
+		if (!std) begin
+			rl_pend <= 0;
+			delta   <= 0;
+			if (frame_ok) begin
+				// a frame of the current mode: lock to it
+				v <= LOCKV;
+				if (h > LOCKH + 11'd2 || h + 11'd2 < LOCKH) h <= LOCKH + 1'd1;
+			end
 		end
+		else if (!frame_ok) delta <= 0;     // a frame of another length: run on at the standard length
+		else if (refpt) begin err <= 0; upd <= 1; end                                // on the dot
+		else if (!cnt[10]) begin err <= $signed({2'b00, cnt}); upd <= 1; end       // the output is ahead
+		else begin wait_ref <= 1; cnt <= 0; end                                  // late, or far off
 	end
 end
 
@@ -169,11 +253,14 @@ wire [20:0] hmul = h[9:0] * 11'd1072;
 wire  [9:0] hr = (fit_p & ~mpt) ? hmul[19:10] : h[9:0];
 reg  [23:0] pix;
 reg         de_o = 0, hs_o = 0, vs_o = 0, show = 0;
+reg  [10:0] len_o = 11'd864;                // the length of the line now going out, for hdmi_tx
+reg         len_ok = 0;
 wire        act = (h < H_ACT) && (v < V_ACT);
 always @(posedge clk_pix) begin
 	pix  <= buf_mem[{v[1:0], hr}];
 	show <= act && (mpt || v < lines_out);
 	de_o <= act;
+	if (h == 11'd0) begin len_o <= std ? h_last + 11'd1 : H_TOT; len_ok <= std; end
 	hs_o <= (h >= H_SS) && (h < H_SE);
 	vs_o <= (v >= V_SS) && (v < V_SE);
 end
@@ -226,6 +313,8 @@ hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VI
 	.dvi_mode(dvi_mode),
 	.vic_alt (m480),           // 480p: VIC 2, 720x480p 4:3, so screens keep the 4:3 shape
 	.vic_none(mpt),            // own timing: not a CEA mode
+	.len_in  (len_o),          // standard timing: lines differ by a few clocks
+	.len_ok  (len_ok),
 	.tmds0   (tmds0),
 	.tmds1   (tmds1),
 	.tmds2   (tmds2)

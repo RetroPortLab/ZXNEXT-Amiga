@@ -31,6 +31,8 @@ module hdmi_tx
 	input  logic        dvi_mode,     // 1 = plain DVI, no data islands
 	input  logic        vic_alt,      // send VIC_ALT in place of VIC (leave unconnected if unused)
 	input  logic        vic_none,     // send no video code: not a CEA mode (leave unconnected if unused)
+	input  logic [10:0] len_in,       // this line's length in clocks, from its first clock (leave unconnected if unused)
+	input  logic        len_ok,       // len_in is given: lines may differ in length (leave unconnected if unused)
 	output logic [9:0]  tmds0,        // blue
 	output logic [9:0]  tmds1,        // green
 	output logic [9:0]  tmds2         // red
@@ -44,8 +46,12 @@ logic [9:0]  cy = 0, act_h = 10'd574, frame_h = 10'd625, act_lines = 0;
 logic        de_d = 0, cur_has_de = 0, prev_has_de = 0, lens_valid = 0;
 logic [10:0] last_rise = 0;
 
+// A source that makes lines of differing lengths says how long each one is
+// (len_in); otherwise the learned length is used for every line.
+wire        use_len = (len_ok == 1'b1);
+wire [10:0] llen    = use_len ? len_in : line_len;
 wire de_rise  = de & ~de_d;
-wire line_end = (cx == line_len - 1'd1);
+wire line_end = (cx == llen - 1'd1);
 
 always_ff @(posedge clk) begin
 	de_d <= de;
@@ -128,8 +134,8 @@ always_ff @(posedge clk) begin
 	hs_d1  <= hs;
 	vs_d1  <= vs;
 	video_data_period <= de;
-	video_guard    <= lens_valid && cx >= line_len - 11'd2  && cx < line_len && next_line_active;
-	video_preamble <= lens_valid && cx >= line_len - 11'd10 && cx < line_len - 11'd2 && next_line_active;
+	video_guard    <= (lens_valid || use_len) && cx >= llen - 11'd2  && cx < llen && next_line_active;
+	video_preamble <= (lens_valid || use_len) && cx >= llen - 11'd10 && cx < llen - 11'd2 && next_line_active;
 	di_guard    <= num_packets > 0 && ((cx >= act_w + 11'd12 && cx < act_w + 11'd14) ||
 	               (cx >= act_w + 11'd14 + {num_packets, 5'd0} && cx < act_w + 11'd16 + {num_packets, 5'd0}));
 	di_preamble <= num_packets > 0 && cx >= act_w + 11'd4 && cx < act_w + 11'd12;
