@@ -108,10 +108,12 @@ end
 // vsync.  When the next good frame finds the output more than two lines out
 // of step, it is not snapped back (that would make one very short or long
 // frame, and some monitors drop the signal on it): instead each output frame
-// is made up to 16 lines longer (repeating its last blank line) or shorter
+// is made up to 2 lines longer (repeating its last blank line) or shorter
 // (skipping back porch lines) until it is in step again, with the picture
-// black meanwhile.
+// black meanwhile.  2 lines is as much as a normal PAL screen already varies
+// (623-625); some monitors re-sync (a 1-2 s drop) on frames 16 lines long.
 localparam LOCKH = 11'd4;
+localparam [4:0] ADJ_MAX = 5'd2;            // lines a catch-up may add to or take from one output frame
 localparam [19:0] PAL_MIN  = 20'd520000, PAL_MAX  = 20'd560000;   // 624 x 864 = 539136
 localparam [19:0] NTSC_MIN = 20'd435000, NTSC_MAX = 20'd465000;   // 524 x 858 = 449592
 
@@ -165,10 +167,10 @@ always @(posedge clk_pix) begin
 	if (h >= H_TOT - 1'd1) begin
 		h <= 0;
 		if (v >= V_TOT - 1'd1) begin
-			if (rep_n != 0 && adj_n != 5'd16) begin rep_n <= rep_n - 1'd1; adj_n <= adj_n + 1'd1; end   // the last blank line again
+			if (rep_n != 0 && adj_n != ADJ_MAX) begin rep_n <= rep_n - 1'd1; adj_n <= adj_n + 1'd1; end   // the last blank line again
 			else begin v <= 10'd0; adj_n <= 0; end
 		end
-		else if (skp_n != 0 && adj_n != 5'd16 && v >= V_SE + 10'd2 && v + 10'd3 < V_TOT) begin
+		else if (skp_n != 0 && adj_n != ADJ_MAX && v >= V_SE + 10'd2 && v + 10'd3 < V_TOT) begin
 			v <= v + 10'd2; skp_n <= skp_n - 1'd1; adj_n <= adj_n + 1'd1;                          // one back porch line less
 		end
 		else v <= v + 1'd1;
