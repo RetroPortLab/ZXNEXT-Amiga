@@ -75,7 +75,14 @@ localparam CTS_LO = 26990, CTS_HI = 27010;
 reg [10:0] hc = 0; reg [9:0] vc = 0;
 reg byp = 0;
 reg [10:0] nx = NX; reg [9:0] ny = NY;
-`ifdef SRC_SWITCH
+`ifdef SRC_LONG
+// PAL, with one frame stretched to 668 lines now and then (as 9 Fingers does)
+reg [10:0] ht = 908; reg [9:0] vt = 624;
+initial forever begin
+	#(64'd130_000_000_000) vt = 668;
+	#(64'd23_000_000_000) vt = 624;
+end
+`elsif SRC_SWITCH
 // PAL, then NTSC, then an odd 312-line frame, then PAL again
 reg [10:0] ht = 908; reg [9:0] vt = 624;
 initial begin
@@ -219,7 +226,38 @@ always @* begin
 	ser_bad = bounds - ser_ok;
 end
 
-`ifdef SRC_SWITCH
+`ifdef SRC_LONG
+// the monitor's view: every frame 609-641 lines (the 625 +- 16 a catch-up may
+// make), every line 864 clocks, and the picture back in step after each long frame
+integer lg_vs = 0, lg_gap = 0, lg_hc = 0, lg_bad = 0, lg_badline = 0, lg_min = 99999999, lg_max = 0, lg_back = 0;
+reg lg_vsd = 0, lg_hsd = 0, lg_inst = 0;
+always @(posedge clk_pix) if (!dut.rst_pix[3]) begin
+	lg_vsd <= dut.vs_o; lg_hsd <= dut.hs_o; lg_inst <= dut.inst;
+	lg_gap <= lg_gap + 1; lg_hc <= lg_hc + 1;
+	if (dut.inst && !lg_inst) lg_back = lg_back + 1;
+	if (dut.vs_o && !lg_vsd) begin
+		if (lg_vs > 2) begin
+			if (lg_gap < lg_min) lg_min = lg_gap;
+			if (lg_gap > lg_max) lg_max = lg_gap;
+			$display("[long] %0t ms: frame of %0d lines, in step %0d", $time / 1000000000, lg_gap / 864, dut.inst);
+			if (lg_gap < 609 * 864 || lg_gap > 641 * 864) begin lg_bad = lg_bad + 1; $display("[long] frame of %0d lines", lg_gap / 864); end
+		end
+		lg_vs <= lg_vs + 1; lg_gap <= 0;
+	end
+	if (dut.hs_o && !lg_hsd) begin
+		if (lg_vs > 3 && lg_hc != 864) begin lg_badline = lg_badline + 1; $display("[long] %0t ms: line of %0d clocks, frame %0d", $time / 1000000000, lg_hc, lg_vs); end
+		lg_hc <= 1;
+	end
+end
+initial begin
+	#(64'd700_000_000_000);
+	$display("[long] vsyncs %0d, frames %0d-%0d lines, out of range %0d, odd lines %0d, back in step %0d times, in step now %0d",
+	         lg_vs, lg_min / 864, lg_max / 864, lg_bad, lg_badline, lg_back, dut.inst);
+	if (lg_vs >= 25 && lg_bad == 0 && lg_badline == 0 && lg_back >= 3 && dut.inst) $display("HDMI LONG FRAME PASS");
+	else $display("HDMI LONG FRAME FAIL");
+	$finish;
+end
+`elsif SRC_SWITCH
 // the monitor's view: a vsync at least every 626 lines, and lines of 864-866
 // clocks except where the output re-aligned to a new mode
 integer sw_vs = 0, sw_gap = 0, sw_maxgap = 0, sw_hc = 0, sw_badline = 0, sw_long = 0;
