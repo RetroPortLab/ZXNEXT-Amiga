@@ -63,7 +63,7 @@ localparam SLACK = 1;
 localparam SLACK = 0;
 `endif
 `ifdef SRC_LACE
-`ifndef CLASSIC
+`ifdef INTERLACED
 `define LACE_OUT          // an interlaced screen is sent as 576i / 480i
 `endif
 `endif
@@ -156,9 +156,11 @@ wire [3:0] tp, tn;
 wire [10:0] pt_htot, pt_hact; wire [9:0] pt_vtot, pt_vact;
 wire lace;
 `ifdef CLASSIC
-hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .classic(1'b1), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
+hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .lace_en(1'b0), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
+`elsif INTERLACED
+hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .lace_en(1'b1), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
 `else
-hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .classic(1'b0), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
+hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .lace_en(1'b0), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
 `endif
 	.pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact));
 
@@ -217,7 +219,8 @@ wire [23:0] exp_px = {vp, hp, 3'b101};
 wire [9:0]  vp2 = {vp[8:0], 1'b0};
 wire [23:0] exp_px = {vp2, 11'(hp[10:1] + 17), 3'b101};
 `else
-wire [23:0] exp_px = {vp, 11'(hp + 17), 3'b101};
+wire [9:0]  vpb = vp - {9'd0, dut.bot};             // the lower field of an interlaced screen: a line down
+wire [23:0] exp_px = {vpb, 11'(hp + 17), 3'b101};
 `endif
 always @(posedge clk_pix) begin
 	hp <= dut.h; vp <= dut.v;
@@ -260,8 +263,12 @@ always @(posedge clk_pix) begin
 	if (frames >= FCHK && dut.de_o) begin
 `ifdef LACE_OUT
 		if (vp2 < NY) begin
-`else
+`elsif SRC_PT
 		if (vp < NY) begin
+`elsif HDMI_FIT
+		if (vp < NY) begin
+`else
+		if (vpb < NY) begin
 `endif
 			if (dut.rgb_o !== exp_px) begin
 				errs = errs + 1;

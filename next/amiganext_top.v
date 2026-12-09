@@ -264,7 +264,7 @@ hdmi_mode hdmi_mode
 	.vs     (hdmi_vs),
 	.de     (hdmi_de),
 	.bypass (hdmi_bypass),
-	.classic(video_cfg[10]),
+	.lace_en(video_cfg[11] & ~video_cfg[10]),   // menu: HDMI timing interlaced
 	.lace   (pix_lace),
 	.ntsc   (pix_ntsc),
 	.pt     (pix_pt),

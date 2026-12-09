@@ -170,6 +170,8 @@ wire      frame_ok = mpt | (m480 ? (fp >= NTSC_MIN && fp <= NTSC_MAX) : (fp >= P
 wire frame_t = sync_s[2] ^ sync_s[1];
 
 reg         half = 0;                       // the vertical sync of this field starts half a line late
+reg         bot = 0;                        // 576p / 480p: this is the lower field of an interlaced screen
+wire        long_last = fp > (m480 ? 20'd450450 : 20'd540000);   // the field just ended was a long one
 reg   [1:0] cl_s = 0;
 reg         std = 0;                        // standard timing in use (576p and 480p)
 always @(posedge clk_pix) begin cl_s <= {cl_s[0], classic}; std <= ~cl_s[1] & ~mpt & ~mi; end
@@ -242,7 +244,9 @@ always @(posedge clk_pix) begin
 	if (frame_t) begin
 		fp        <= 0;
 		// the field after this one is like the one that just ended: a short one is the lower field
-		half      <= mi && fp <= (m480 ? 20'd450450 : 20'd540000);
+		half      <= mi && !long_last;
+		// 576p / 480p: after a long (upper) field comes a short (lower) one, drawn a line lower
+		bot       <= std && long_last;
 		lines_out <= lines_frame;           // quasi-static, settled for a frame
 		b_last <= b_now; bl_ok <= frame_ok;
 		b_prev <= b_last; bp_ok <= bl_ok;
@@ -273,7 +277,10 @@ always @(posedge clk_pix) fit_p <= fit;
 wire  [9:0] hp = mi ? h[10:1] : h[9:0];              // 576i / 480i: every pixel twice
 wire [20:0] hmul = hp * 11'd1072;
 wire  [9:0] hr = (fit_p & ~mpt) ? hmul[19:10] : hp;
-wire  [1:0] vb = mi ? {v[0], 1'b0} : v[1:0];          // 576i / 480i: the first of each doubled pair
+// 576p / 480p, interlaced screen: the lower field is drawn one line down, so
+// the two fields fall between each other and the picture stands still
+wire  [9:0] vr = v - {9'd0, bot};
+wire  [1:0] vb = mi ? {v[0], 1'b0} : vr[1:0];         // 576i / 480i: the first of each doubled pair
 reg  [23:0] pix;
 reg         de_o = 0, hs_o = 0, vs_o = 0, show = 0;
 reg  [10:0] len_o = 11'd864;                // the length of the line now going out, for hdmi_tx
@@ -284,7 +291,7 @@ wire [10:0] vs_h = half ? H_HALF : H_SS;
 wire        act = (h < H_ACT) && (v < V_ACT);
 always @(posedge clk_pix) begin
 	pix  <= buf_mem[{vb, hr}];
-	show <= act && (mpt || (mi ? {v[8:0], 1'b0} : v) < lines_out);
+	show <= act && (mpt || (mi ? {v[8:0], 1'b0} : vr) < lines_out);
 	de_o <= act;
 	if (h == 11'd0) begin len_o <= (std | mi) ? h_last + 11'd1 : H_TOT; len_ok <= std | mi; end
 	nla_o <= (v == V_TOT - 1'd1) || (v + 1'd1 < V_ACT) || &v;

@@ -18,7 +18,7 @@
 // mode; nothing is scaled.
 //
 // An interlaced 15 kHz screen (a long and a short field in turn) is sent as
-// 576i or 480i (lace), unless the menu asks for the classic HDMI timing: each
+// 576i or 480i (lace) when the menu allows it (HDMI timing: interlaced): each
 // Amiga line once, at the same line rate, so the screen weaves the fields.
 //
 // The mode changes after two frames in a row that ask for the same change.
@@ -34,7 +34,7 @@ module hdmi_mode
 	input             vs,           // Amiga vertical sync (either polarity: edges are used)
 	input             de,           // picture enable of the signal sent to HDMI
 	input             bypass,       // line doubler: the screen mode has 27-31 kHz lines
-	input             classic,      // menu: classic HDMI timing (no 576i / 480i)
+	input             lace_en,      // menu: HDMI timing interlaced (576i / 480i allowed)
 	output reg        lace = 0,     // 576i / 480i (with ntsc): an interlaced screen
 	output reg        ntsc = 0,     // pixel clock select and 480p mode
 	output reg        pt = 0,       // pixel clock select and the Amiga's own timing
@@ -98,14 +98,14 @@ wire        pt_valid = hlen_ok && hlen >= 11'd600 && hlen <= 11'd1400 &&
                        absd(hlen, hlen_p) <= 11'd2 && absd({1'b0, vtot_m}, {1'b0, vtot_p}) <= 11'd1;
 wire  [1:0] want    = bypass ? (pt_valid ? 2'd2 : mode) :
                       (cls != 2'd3) ? cls : (pt ? 2'd0 : mode);
-wire        want_l  = ~cl_s[1] && want != 2'd2 && cls != 2'd3 && (is_long || long_p);
+wire        want_l  = cl_s[1] && want != 2'd2 && cls != 2'd3 && (is_long || long_p);
 wire        differs = pt && want == 2'd2 &&
                       (absd(hlen, pt_htot) > 11'd2 || absd({1'b0, vtot_m}, {1'b0, pt_vtot}) > 11'd2 ||
                        absd(hact_m, pt_hact) > 11'd8 || absd({1'b0, acnt}, {1'b0, pt_vact}) > 11'd8);
 
 always @(posedge clk) begin
 	vs_s <= {vs_s[0], vs};
-	cl_s <= {cl_s[0], classic};
+	cl_s <= {cl_s[0], lace_en};
 	vs_d <= vs_s[1];
 	de_d <= de;
 	if (fp != 20'hFFFFF) fp <= fp + 1'd1;
