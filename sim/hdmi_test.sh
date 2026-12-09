@@ -8,7 +8,7 @@ VERILATOR=${VERILATOR:-$( [ -n "$VR" ] && echo "$VR/bin/verilator" || echo veril
 [ -n "$VR" ] && export VERILATOR_ROOT=$VR
 H=$ROOT/next/hdmi
 HDMI_TAG=$(echo "$HDMI_DEFS" | tr -dc "A-Za-z_")
-$VERILATOR --binary --timing $HDMI_DEFS -j 8 -O3 --top-module hdmi_tb -Mdir build/obj_hdmi${HDMI_TAG} \
+$VERILATOR --binary --timing $HDMI_DEFS -DHDMI_MUTE_SHORT -j 8 -O3 --top-module hdmi_tb -Mdir build/obj_hdmi${HDMI_TAG} \
   -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH -Wno-TIMESCALEMOD -Wno-MULTIDRIVEN \
   hdmi_tb.sv hdmi_dpi.cpp $ROOT/next/hdmi_576p.v $ROOT/next/hdmi_mode.v $H/packet_assembler.sv $H/packet_picker.sv \
   $H/audio_clock_regeneration_packet.sv $H/audio_sample_packet.sv $H/audio_info_frame.sv \

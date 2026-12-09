@@ -337,6 +337,21 @@ always @(posedge clk_pix or posedge rst)
 	if (rst) rst_pix <= 4'hF;
 	else     rst_pix <= {rst_pix[2:0], 1'b0};
 
+// After a change of mode (HDMI held in reset while the clocks or the timing
+// change) nothing is sent for about 2.5 s, TMDS clock included, as in the
+// other Next cores: the screen sees the cable go quiet and locks on to the
+// new mode from scratch.  Some screens otherwise stay blank after a change.
+`ifdef HDMI_MUTE_SHORT
+localparam MUTE_W = 8;                      // the unit test: a few clocks
+`else
+localparam MUTE_W = 26;                     // 2^26 clocks of 27 MHz: 2.5 s
+`endif
+reg [MUTE_W-1:0] mute_c = 0;
+wire       mute = ~&mute_c;
+always @(posedge clk_pix or posedge rst)
+	if (rst) mute_c <= 0;
+	else if (mute) mute_c <= mute_c + 1'd1;
+
 wire [9:0] tmds0, tmds1, tmds2;
 hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VIC(17), .VIC_ALT(2)) tx
 (
@@ -366,13 +381,15 @@ hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VI
 // serialiser, as hdmi_out_xilinx_a7.vhd in the Next core
 reg [2:0] mod5 = 0;
 reg [9:0] sh_r = 0, sh_g = 0, sh_b = 0, sh_c = 0;
+(* ASYNC_REG = "TRUE" *) reg [1:0] mute_x = 2'b11;
 always @(posedge clk_x5) begin
+	mute_x <= {mute_x[0], mute};
 	if (mod5[2]) begin
 		mod5 <= 0;
-		sh_r <= tmds2;
-		sh_g <= tmds1;
-		sh_b <= tmds0;
-		sh_c <= 10'b0000011111;
+		sh_r <= mute_x[1] ? 10'd0 : tmds2;
+		sh_g <= mute_x[1] ? 10'd0 : tmds1;
+		sh_b <= mute_x[1] ? 10'd0 : tmds0;
+		sh_c <= mute_x[1] ? 10'd0 : 10'b0000011111;
 	end
 	else begin
 		mod5 <= mod5 + 1'd1;
