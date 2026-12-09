@@ -95,13 +95,17 @@ wire pix_ntsc, pix_pt, pix_lace, hdmi_hold;
 wire [31:0] hdmi_dbg, hdmi_dbg_f;   // what HDMI has seen, for the menu (hdmi_mode)
 wire        hdmi_dbg_clr;
 wire [10:0] hdmi_dbg_hlen;
+wire [31:0] hdmi_dbg2;               // read 0x1C [31:1]: HDMI restarts, clock, picture size
+wire  [9:0] hdmi_dbg_lines;
+wire [10:0] hdmi_dbg_width;
 wire pal_beam, ntsc_clk_en;
 
 // An NTSC screen runs the Amiga from the NTSC clock (see clocks.v), once
-// Agnus has stayed in NTSC beam timing for about 37 ms (and PAL the same
-// way back), as a real NTSC Amiga runs from its own crystal.
+// Agnus has stayed in NTSC beam timing for about 1.2 s (and PAL the same
+// way back), as a real NTSC Amiga runs from its own crystal.  Each change
+// restarts HDMI, so a screen that flicks between the two must not trigger it.
 reg        sys_ntsc = 0;
-reg [19:0] ns_cnt = 0;
+reg [24:0] ns_cnt = 0;
 wire       want_ntsc = ~pal_beam & ntsc_clk_en;
 always @(posedge clk_sys) begin
 	if (want_ntsc == sys_ntsc) ns_cnt <= 0;
@@ -215,6 +219,7 @@ amiganext_core core
 	.ntsc_clk_en (ntsc_clk_en),
 	.hdmi_dbg    (hdmi_dbg),
 	.hdmi_dbg_f  (hdmi_dbg_f),
+	.hdmi_dbg2   (hdmi_dbg2),
 	.hdmi_dbg_clr(hdmi_dbg_clr),
 	.pi_in       (accel_io),
 	.pi_out      (pi_out),
@@ -284,8 +289,22 @@ hdmi_mode hdmi_mode
 	.dbg_bypass (hdmi_dbg[23:16]),
 	.dbg_fmin   (hdmi_dbg_f[15:0]),
 	.dbg_fmax   (hdmi_dbg_f[31:16]),
-	.dbg_hlen   (hdmi_dbg_hlen)
+	.dbg_hlen   (hdmi_dbg_hlen),
+	.dbg_lines  (hdmi_dbg_lines),
+	.dbg_width  (hdmi_dbg_width)
 );
+// HDMI restarts that hdmi_mode does not count: the clock change-over and
+// any loss of lock of the HDMI clocks
+reg  [1:0] lk_s = 0;
+reg        ns_d = 0;
+reg  [6:0] dbg_rs = 0;
+always @(posedge clk_sys) begin
+	lk_s <= {lk_s[0], locked_hdmi};
+	ns_d <= sys_ntsc;
+	if (hdmi_dbg_clr) dbg_rs <= 0;
+	else if (((ns_d ^ sys_ntsc) || (lk_s[1] & ~lk_s[0])) && ~&dbg_rs) dbg_rs <= dbg_rs + 1'd1;
+end
+assign hdmi_dbg2 = {dbg_rs, sys_ntsc, hdmi_dbg_lines, hdmi_dbg_width, 2'b00};
 assign hdmi_dbg[15:0] = {pix_pt, pix_ntsc, hdmi_bypass, hdmi_hold, pix_lace, hdmi_dbg_hlen};
 
 hdmi_576p hdmi

@@ -50,7 +50,9 @@ module hdmi_mode
 	output reg  [7:0] dbg_bypass = 0,      // times the line doubler started passing lines through
 	output reg [15:0] dbg_fmin = 16'hFFFF, // shortest and longest frame (vsync to vsync), in clk_sys / 16
 	output reg [15:0] dbg_fmax = 0,
-	output     [10:0] dbg_hlen             // the line length now, in clk_sys
+	output     [10:0] dbg_hlen,            // the line length now, in clk_sys
+	output reg  [9:0] dbg_lines = 0,       // picture lines in the last frame
+	output reg [10:0] dbg_width = 0        // widest picture line in the last frame, in clk_sys
 );
 
 // clk_sys per frame: PAL 624-626 x 908 = 566592-568408,
@@ -152,6 +154,8 @@ always @(posedge clk) begin
 		long_p    <= is_long;
 		differs_p <= differs;
 		hlen_p    <= hlen;
+		dbg_lines <= acnt;
+		dbg_width <= (wcnt > wmax) ? wcnt : wmax;
 		vtot_p    <= vtot_m;
 		lx        <= 0;
 		lcnt      <= 0;

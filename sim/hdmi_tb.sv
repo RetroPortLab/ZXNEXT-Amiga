@@ -117,6 +117,9 @@ initial begin
 	#(64'd120_000_000_000) begin ht = 900;  vt = 525; nx = 760; ny = 480; end
 	#(64'd120_000_000_000) begin ht = 908;  vt = 624; nx = 754; ny = 566; byp = 0; end
 end
+`elsif SRC_JIT
+// lines a clock or two either side of the standard, in turn (AmigaVision's menu)
+wire [10:0] ht = (vc[1:0] == 2'd0) ? HT + JA : (vc[1:0] == 2'd1) ? HT - 3*JA : (vc[1:0] == 2'd2) ? HT - JA : HT + 3*JA; wire [9:0] vt = VT;
 `elsif SRC_LACE
 // an interlaced screen: fields one doubled line short and one long, in turn
 wire [10:0] ht = HT; reg [9:0] vt = VT;
@@ -137,6 +140,10 @@ wire [9:0]  ly    = vc - VDE;
 wire [10:0] lx    = hc - HDE;
 wire [23:0] rgb_in = de_in ? {ly, lx, 3'b101} : 24'd0;
 
+`ifndef JA
+`define JA 1
+`endif
+localparam JA = `JA;
 reg rst = 1;
 initial #1000000 rst = 0;
 

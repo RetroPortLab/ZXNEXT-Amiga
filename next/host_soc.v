@@ -67,6 +67,7 @@ module host_soc #(
 	output reg        ntsc_clk_en = 1, // NTSC screens run from the NTSC clock (else the PAL clock throughout)
 	input      [31:0] hdmi_dbg,        // read 0x1F: [31:24] mode changes, [23:16] pass-through starts, [15] own timing, [14] NTSC, [13] passing through, [12] changing, [11] interlaced out, [10:0] line length
 	input      [31:0] hdmi_dbg_f,      // read 0x1E: [31:16] longest, [15:0] shortest frame in clk_sys / 16
+	input      [31:0] hdmi_dbg2,       // read 0x1C [31:1]: [31:25] HDMI restarts, [24] NTSC clock, [23:14] picture lines, [13:3] picture width
 	output reg        hdmi_dbg_clr = 0, // write 0x1E bit 15: start counting again
 	output reg  [3:0] pi_setup = 4'd9, // Pi link: clocks the pins settle before REQ, and from ACK to taking data
 	output reg  [3:0] pi_latch = 4'd9,
@@ -360,7 +361,7 @@ always @(posedge clk) begin
 				6'h15: mem_rdata_io <= {25'd0, ak_status};
 				6'h18: begin mem_rdata_io <= bout; bout_v <= 0; end
 				6'h1A: mem_rdata_io <= {10'd0, joy_raw};
-				6'h1C: mem_rdata_io <= {31'd0, |bcrc};          // 1 = the last burst failed its CRC
+				6'h1C: mem_rdata_io <= {hdmi_dbg2[31:1], |bcrc};          // 1 = the last burst failed its CRC
 				6'h1D: mem_rdata_io <= {29'd0, pi_status};
 				6'h1E: mem_rdata_io <= hdmi_dbg_f;
 				6'h1F: mem_rdata_io <= hdmi_dbg;

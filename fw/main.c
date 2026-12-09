@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.68"
+#define VERSION "NEXTAmiga 0.12.69"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -968,6 +968,12 @@ static void draw_menu(void)
 			osd_item(12, IC_VIDEO, "  Mode changes", a, 0, 0);
 			snprintf_(a, sizeof(a), "%u%s", (unsigned)((st >> 16) & 0xFF), st & 0x2000 ? " (now)" : "");
 			osd_item(13, IC_VIDEO, "  Pass-through", a, 0, 0);
+			{
+				uint32_t d2 = SPI_CRC;
+				snprintf_(a, sizeof(a), "%ux%u %s r%u", (unsigned)((d2 >> 3) & 0x7FF), (unsigned)((d2 >> 14) & 0x3FF),
+				          d2 & (1u << 24) ? "N" : "P", (unsigned)(d2 >> 25));
+				osd_item(14, IC_VIDEO, "  Picture", a, 0, 0);
+			}
 		}
 		draw_footer(menu_sel == VI_HDMI ? "Enter: count again from now" : "\x1e \x1f change   Esc back", 0);
 	}

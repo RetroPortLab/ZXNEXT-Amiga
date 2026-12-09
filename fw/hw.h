@@ -34,7 +34,7 @@
 #define JOY_RAW     REG(0x1A)   // same layout, 1 = pressed (Minimig _joy bit order)
 #define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes, [10] HDMI classic timing, [11] HDMI 576i / 480i allowed
 #define SPI_BURST   REG(0x18)   // write: receive N bytes (0xFF out); read: next 32-bit word, first byte in [7:0]
-#define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16
+#define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16; [31:25] HDMI restarts, [24] NTSC clock, [23:14] picture lines, [13:3] picture width
 #define CD_SPEED    REG(0x1E)   // write: [1:0] CD32 drive speed, 0 its own, 1 x2, 2 x4, 3 no waiting; [6:4] 68020 cache test (no chip RAM, no recent words, no look-ahead), taken at the Amiga's reset; [9:8] drive sounds, 0 off, 1 quiet, 2 loud
 #define JOY_INJECT  REG(0x1F)   // write: same layout as JOY_MASK, 1 = pressed for the Amiga
 #define HDMI_SEEN   REG(0x1F)   // read: [31:24] HDMI mode changes, [23:16] pass-through starts, [15] own timing, [14] NTSC, [13] passing through, [12] changing, [11] 576i / 480i, [10:0] line length in clk_sys
@@ -54,7 +54,7 @@
 #define JOY_RAW     REG(0x1A)   // same layout, 1 = pressed (Minimig _joy bit order)
 #define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes, [10] HDMI classic timing, [11] HDMI 576i / 480i allowed
 #define SPI_BURST   REG(0x18)   // write: receive N bytes (0xFF out); read: next 32-bit word, first byte in [7:0]
-#define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16
+#define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16; [31:25] HDMI restarts, [24] NTSC clock, [23:14] picture lines, [13:3] picture width
 
 #define HOST_UIO  1
 #define HOST_FPGA 2
