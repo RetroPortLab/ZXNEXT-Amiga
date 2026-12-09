@@ -1,18 +1,21 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.70.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.71.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.70; a release zip may be a version or two behind it).
+(the source here is 0.12.71; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.71:** NTSC screens over HDMI, interlaced ones especially, now keep almost exactly to the
+standard timing, so fussier monitors and TVs show them.
 
 **New in 0.12.70:** The core waits a little longer before switching between its PAL and NTSC clocks,
 so a screen that briefly flicks between the two no longer blanks HDMI. The Video page also shows

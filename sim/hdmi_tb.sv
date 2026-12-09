@@ -38,12 +38,12 @@ initial begin
 		clk_pix_t = ~clk_pix_t;
 	end
 end
-// NTSC pair: clk_sys x 52/55 (26.827 MHz; 27.064 MHz from the NTSC clock) and five times that
+// NTSC pair: clk_sys x 0.945 (26.814 MHz; 27.051 MHz from the NTSC clock) and five times that
 initial forever begin
 `ifdef NTSC_CLK
-	repeat (5) begin #3623.45538 clk_x5_n = ~clk_x5_n; end   // from the NTSC clock (28.625 MHz)
+	repeat (5) begin #3625.202116 clk_x5_n = ~clk_x5_n; end   // from the NTSC clock (28.625 MHz)
 `else
-	repeat (5) begin #3655.384615 clk_x5_n = ~clk_x5_n; end
+	repeat (5) begin #3657.142857 clk_x5_n = ~clk_x5_n; end
 `endif
 	clk_pix_n = ~clk_pix_n;
 end
@@ -57,10 +57,12 @@ initial forever begin                               // 36.32 ns  (227 units), x5
 	clk_pix_p = ~clk_pix_p;
 end
 
-`ifdef NTSC_CLK
-localparam SLACK = 1;
+// NTSC: an Amiga line is 1716.12 output clocks, so 480i and classic lines are
+// a clock long now and then, and a field is 31 clocks over 262.5 x 1716
+`ifdef SRC_NTSC
+localparam SLACK = 2, FSLACK = 40;
 `else
-localparam SLACK = 0;
+localparam SLACK = 0, FSLACK = 0;
 `endif
 `ifdef SRC_LACE
 `ifdef INTERLACED
@@ -83,9 +85,9 @@ localparam OHT = 1716, OVT = 262, ODE = 240;  // 480i: fields of 262 and 263 lin
 localparam OHT = 858, OVT = 525, ODE = 480;   // standard 480p: 525 lines
 `endif
 `ifdef NTSC_CLK
-localparam CTS_LO = 27054, CTS_HI = 27074;    // from the NTSC clock: 27.0636 MHz
+localparam CTS_LO = 27040, CTS_HI = 27061;    // from the NTSC clock: 27.0506 MHz
 `else
-localparam CTS_LO = 26817, CTS_HI = 26837;
+localparam CTS_LO = 26804, CTS_HI = 26825;
 `endif
 `else
 localparam HT = 908, VT = 624, HDE = 80, VDE = 30, NX = 754, NY = 566;
@@ -122,7 +124,11 @@ end
 wire [10:0] ht = (vc[1:0] == 2'd0) ? HT + JA : (vc[1:0] == 2'd1) ? HT - 3*JA : (vc[1:0] == 2'd2) ? HT - JA : HT + 3*JA; wire [9:0] vt = VT;
 `elsif SRC_LACE
 // an interlaced screen: fields one doubled line short and one long, in turn
+`ifdef LJIT
+wire [10:0] ht = (vc[1:0] == 2'd0) ? HT + 1 : (vc[1:0] == 2'd1) ? HT - 3 : (vc[1:0] == 2'd2) ? HT - 1 : HT + 3; reg [9:0] vt = VT;
+`else
 wire [10:0] ht = HT; reg [9:0] vt = VT;
+`endif
 always @(posedge clk_sys) if (hc >= ht - 1 && vc >= vt - 1) vt <= (vt == VT) ? VT + 10'd2 : VT;
 `else
 wire [10:0] ht = HT; wire [9:0] vt = VT;
@@ -236,7 +242,8 @@ always @(posedge clk_pix) begin
 	vs_clk <= (dut.vs_o && !vs_d) ? 1 : vs_clk + 1;
 	if (dut.hs_o && !hs_d) begin
 `ifdef CLASSIC
-		if (frames >= FCHK && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+		// classic NTSC: the lock takes up a few clocks in one line of a frame
+		if (frames >= FCHK && (hcnt < OHT - 2 * SLACK || hcnt > OHT + 2 * SLACK)) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
 `elsif LACE_OUT
 		// the simulated NTSC clock pair is a hair off 33/35 (the real one is exact): a clock now and then
 		if (frames >= FCHK && (hcnt < OHT - SLACK || hcnt > OHT + SLACK)) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
@@ -252,7 +259,7 @@ always @(posedge clk_pix) begin
 		if (frames >= FCHK) begin
 `ifdef LACE_OUT
 			// vertical sync to vertical sync: 312.5 or 262.5 lines for every field
-			if (vs_clk < (2 * OVT + 1) * OHT / 2 - SLACK || vs_clk > (2 * OVT + 1) * OHT / 2 + SLACK) begin errs = errs + 1; $display("field %0d: %0d clocks from the last vertical sync", frames, vs_clk); end
+			if (vs_clk < (2 * OVT + 1) * OHT / 2 - FSLACK || vs_clk > (2 * OVT + 1) * OHT / 2 + FSLACK) begin errs = errs + 1; $display("field %0d: %0d clocks from the last vertical sync", frames, vs_clk); end
 			if (dut.h == dut.H_SS + 1) vs_line = vs_line + 1; else if (dut.h == dut.H_HALF + 1) vs_half = vs_half + 1;
 			else begin errs = errs + 1; $display("field %0d: vsync at clock %0d", frames, dut.h); end
 `else

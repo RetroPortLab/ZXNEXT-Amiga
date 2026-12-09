@@ -2,11 +2,11 @@
 // own signal, and the changeover between the three pixel clock pairs.
 //
 //   576p  (PAL, 15 kHz screens)   864 clocks per line at 27 MHz
-//   480p  (NTSC, 15 kHz screens)  858 clocks per line at 52/55 of clk_sys
+//   480p  (NTSC, 15 kHz screens)  858 clocks per line at 0.945 of clk_sys
 //   own   (27-31 kHz screens)     the Amiga's own line and frame, 28.375 MHz
 //
 // 576p has exactly the line period of a doubled PAL line (908 clk_sys), and
-// 480p at 52/55 of clk_sys nearly that of a doubled NTSC line (908 clk_sys), so each
+// 480p at 0.945 of clk_sys within 0.007% of a doubled NTSC line (908 clk_sys), so each
 // has standard, constant line lengths and stays in step with the Amiga
 // without a frame buffer.
 //

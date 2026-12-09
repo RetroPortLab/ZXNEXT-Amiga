@@ -159,34 +159,42 @@ PLLE2_BASE #(
 );
 BUFG bpfb (.I(pfb), .O(pfb_buf));
 
-// HDMI for NTSC screens: clk_sys x 52 = 1475.5 MHz VCO, / 55 = 26.827 MHz,
-// / 11 = 134.14 MHz (from the NTSC clock: 1488.5 MHz, 27.0636 / 135.32 MHz).
+// HDMI for NTSC screens: clk_sys x 23.625 = 670.4 MHz VCO, / 25 = 26.814 MHz,
+// / 5 = 134.07 MHz (from the NTSC clock: 676.3 MHz, 27.0506 / 135.25 MHz).
 // Minimig's NTSC lines are 227 colour clocks like PAL's (1816 clk_sys, 908
-// doubled), so 858 of these clocks are within 0.06% of a doubled line, and a
-// 262-line frame within 0.14% of 525 lines of 480p (33/35 before: 0.4%).
-// 1717 of them are one Amiga line (480i).
+// doubled), and 1816 clk_sys are 1716.12 of these clocks: within 0.007% of
+// two lines of 480p (858) or one of 480i (1716), as PAL's are exactly two
+// lines of 576p.  A fractional multiplier needs an MMCM (52/55 on a PLL was
+// 0.06% off: 0.95 of a clock every Amiga line).
 wire nfb, n0, n1, locked_pal, locked_ntsc, locked_pt;
-PLLE2_BASE #(
-	.BANDWIDTH       ("OPTIMIZED"),
-	.CLKIN1_PERIOD   (35.242),
-	.DIVCLK_DIVIDE   (1),
-	.CLKFBOUT_MULT   (52),
-	.CLKOUT0_DIVIDE  (11),
-	.CLKOUT1_DIVIDE  (55),
-	.STARTUP_WAIT    ("FALSE")
+MMCME2_BASE #(
+	.BANDWIDTH        ("OPTIMIZED"),
+	.CLKIN1_PERIOD    (35.242),
+	.DIVCLK_DIVIDE    (1),
+	.CLKFBOUT_MULT_F  (23.625),
+	.CLKFBOUT_PHASE   (0.0),
+	.CLKOUT0_DIVIDE_F (5.0),
+	.CLKOUT1_DIVIDE   (25),
+	.STARTUP_WAIT     ("FALSE")
 ) plln (
-	.CLKIN1  (clk_sys),
-	.CLKFBIN (nfb),
-	.CLKFBOUT(nfb),
-	.CLKOUT0 (n0),
-	.CLKOUT1 (n1),
-	.CLKOUT2 (),
-	.CLKOUT3 (),
-	.CLKOUT4 (),
-	.CLKOUT5 (),
-	.LOCKED  (locked_ntsc),
-	.PWRDWN  (1'b0),
-	.RST     (rst_follow)
+	.CLKIN1   (clk_sys),
+	.CLKFBIN  (nfb),
+	.CLKFBOUT (nfb),
+	.CLKFBOUTB(),
+	.CLKOUT0  (n0),
+	.CLKOUT0B (),
+	.CLKOUT1  (n1),
+	.CLKOUT1B (),
+	.CLKOUT2  (),
+	.CLKOUT2B (),
+	.CLKOUT3  (),
+	.CLKOUT3B (),
+	.CLKOUT4  (),
+	.CLKOUT5  (),
+	.CLKOUT6  (),
+	.LOCKED   (locked_ntsc),
+	.PWRDWN   (1'b0),
+	.RST      (rst_follow)
 );
 // HDMI with the Amiga's own timing (27-31 kHz screen modes): a pixel clock
 // equal to clk_sys in frequency, from its own PLL so that it is one more
