@@ -95,7 +95,6 @@ wire pix_ntsc, pix_pt, pix_lace, hdmi_hold;
 wire [31:0] hdmi_dbg, hdmi_dbg_f;   // what HDMI has seen, for the menu (hdmi_mode)
 wire        hdmi_dbg_clr;
 wire [10:0] hdmi_dbg_hlen;
-wire [31:0] hdmi_dbg2;               // read 0x1C [31:1]: HDMI restarts, clock, picture size
 wire  [9:0] hdmi_dbg_lines;
 wire [10:0] hdmi_dbg_width;
 wire pal_beam, ntsc_clk_en;
@@ -219,7 +218,6 @@ amiganext_core core
 	.ntsc_clk_en (ntsc_clk_en),
 	.hdmi_dbg    (hdmi_dbg),
 	.hdmi_dbg_f  (hdmi_dbg_f),
-	.hdmi_dbg2   (hdmi_dbg2),
 	.hdmi_dbg_clr(hdmi_dbg_clr),
 	.pi_in       (accel_io),
 	.pi_out      (pi_out),
@@ -286,9 +284,6 @@ hdmi_mode hdmi_mode
 	.pt_vact(pt_vact),
 	.dbg_clr    (hdmi_dbg_clr),
 	.dbg_changes(hdmi_dbg[31:24]),
-	.dbg_bypass (hdmi_dbg[23:16]),
-	.dbg_fmin   (hdmi_dbg_f[15:0]),
-	.dbg_fmax   (hdmi_dbg_f[31:16]),
 	.dbg_hlen   (hdmi_dbg_hlen),
 	.dbg_lines  (hdmi_dbg_lines),
 	.dbg_width  (hdmi_dbg_width)
@@ -304,7 +299,8 @@ always @(posedge clk_sys) begin
 	if (hdmi_dbg_clr) dbg_rs <= 0;
 	else if (((ns_d ^ sys_ntsc) || (lk_s[1] & ~lk_s[0])) && ~&dbg_rs) dbg_rs <= dbg_rs + 1'd1;
 end
-assign hdmi_dbg2 = {dbg_rs, sys_ntsc, hdmi_dbg_lines, hdmi_dbg_width, 2'b00};
+assign hdmi_dbg[23:16] = {1'b0, dbg_rs};
+assign hdmi_dbg_f = {sys_ntsc, hdmi_dbg_lines, hdmi_dbg_width, 10'd0};
 assign hdmi_dbg[15:0] = {pix_pt, pix_ntsc, hdmi_bypass, hdmi_hold, pix_lace, hdmi_dbg_hlen};
 
 hdmi_576p hdmi

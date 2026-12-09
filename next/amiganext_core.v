@@ -72,7 +72,6 @@ module amiganext_core
 	output        ntsc_clk_en,       // menu setting: run NTSC screens from the NTSC clock
 	input  [31:0] hdmi_dbg,          // what HDMI has seen (hdmi_mode), for the menu
 	input  [31:0] hdmi_dbg_f,
-	input  [31:0] hdmi_dbg2,
 	output        hdmi_dbg_clr,
 
 	// Raspberry Pi accelerator header (AGA build: Pi memory board)
@@ -650,7 +649,6 @@ host_soc #(.FW_HEX("fw.hex")) soc
 	.ntsc_clk_en    (ntsc_clk_en),
 	.hdmi_dbg       (hdmi_dbg),
 	.hdmi_dbg_f     (hdmi_dbg_f),
-	.hdmi_dbg2      (hdmi_dbg2),
 	.hdmi_dbg_clr   (hdmi_dbg_clr),
 	.pi_setup       (pi_setup),
 	.pi_latch       (pi_latch),

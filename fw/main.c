@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.69"
+#define VERSION "NEXTAmiga 0.12.70"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -953,27 +953,20 @@ static void draw_menu(void)
 		// what the HDMI output has met since the counts were cleared (to report)
 		{
 			uint32_t st = HDMI_SEEN, fr = HDMI_FRAMES;
-			unsigned fmin = (fr & 0xFFFF) * 16 / 908, fmax = (fr >> 16) * 16 / 908;
 			char a[32];
 			if (st & 0x8000) strlcpy_(a, "own timing", sizeof(a));
 			else snprintf_(a, sizeof(a), "%s%s", st & 0x4000 ? "480" : "576", st & 0x800 ? "i" : "p");
+			if (st & 0x2000) strlcat_(a, " (passing)", sizeof(a));
 			if (st & 0x1000) strlcat_(a, " (changing)", sizeof(a));
 			osd_item(9, IC_VIDEO, "  Now", a, 0, 0);
 			snprintf_(a, sizeof(a), "%u clocks", (unsigned)(st & 0x7FF));
 			osd_item(10, IC_VIDEO, "  Line", a, 0, 0);
-			if ((fr & 0xFFFF) == 0xFFFF) strlcpy_(a, "none yet", sizeof(a));
-			else snprintf_(a, sizeof(a), "%u-%u lines", fmin, fmax);
-			osd_item(11, IC_VIDEO, "  Frames", a, 0, 0);
+			snprintf_(a, sizeof(a), "%u x %u", (unsigned)((fr >> 10) & 0x7FF), (unsigned)((fr >> 21) & 0x3FF));
+			osd_item(11, IC_VIDEO, "  Picture", a, 0, 0);
 			snprintf_(a, sizeof(a), "%u", (unsigned)(st >> 24));
 			osd_item(12, IC_VIDEO, "  Mode changes", a, 0, 0);
-			snprintf_(a, sizeof(a), "%u%s", (unsigned)((st >> 16) & 0xFF), st & 0x2000 ? " (now)" : "");
-			osd_item(13, IC_VIDEO, "  Pass-through", a, 0, 0);
-			{
-				uint32_t d2 = SPI_CRC;
-				snprintf_(a, sizeof(a), "%ux%u %s r%u", (unsigned)((d2 >> 3) & 0x7FF), (unsigned)((d2 >> 14) & 0x3FF),
-				          d2 & (1u << 24) ? "N" : "P", (unsigned)(d2 >> 25));
-				osd_item(14, IC_VIDEO, "  Picture", a, 0, 0);
-			}
+			snprintf_(a, sizeof(a), "%u (%s clock)", (unsigned)((st >> 16) & 0x7F), fr & 0x80000000u ? "NTSC" : "PAL");
+			osd_item(13, IC_VIDEO, "  HDMI restarts", a, 0, 0);
 		}
 		draw_footer(menu_sel == VI_HDMI ? "Enter: count again from now" : "\x1e \x1f change   Esc back", 0);
 	}

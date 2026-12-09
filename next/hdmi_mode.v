@@ -47,9 +47,6 @@ module hdmi_mode
 	// for the menu: what has been seen since dbg_clr
 	input             dbg_clr,
 	output reg  [7:0] dbg_changes = 0,     // HDMI mode changes (each restarts HDMI)
-	output reg  [7:0] dbg_bypass = 0,      // times the line doubler started passing lines through
-	output reg [15:0] dbg_fmin = 16'hFFFF, // shortest and longest frame (vsync to vsync), in clk_sys / 16
-	output reg [15:0] dbg_fmax = 0,
 	output     [10:0] dbg_hlen,            // the line length now, in clk_sys
 	output reg  [9:0] dbg_lines = 0,       // picture lines in the last frame
 	output reg [10:0] dbg_width = 0        // widest picture line in the last frame, in clk_sys
@@ -147,15 +144,13 @@ always @(posedge clk) begin
 
 	if (vs_s[1] & ~vs_d) begin
 		fp        <= 0;
-		if (fp[19:4] < dbg_fmin) dbg_fmin <= fp[19:4];
-		if (fp[19:4] > dbg_fmax) dbg_fmax <= fp[19:4];
 		prev      <= want;
 		prev_l    <= want_l;
 		long_p    <= is_long;
 		differs_p <= differs;
 		hlen_p    <= hlen;
 		dbg_lines <= acnt;
-		dbg_width <= (wcnt > wmax) ? wcnt : wmax;
+		dbg_width <= wmax;
 		vtot_p    <= vtot_m;
 		lx        <= 0;
 		lcnt      <= 0;
@@ -177,8 +172,7 @@ always @(posedge clk) begin
 	end
 
 	byp_d <= bypass;
-	if (bypass & ~byp_d & ~&dbg_bypass) dbg_bypass <= dbg_bypass + 1'd1;
-	if (dbg_clr) begin dbg_changes <= 0; dbg_bypass <= 0; dbg_fmin <= 16'hFFFF; dbg_fmax <= 0; end
+	if (dbg_clr) dbg_changes <= 0;
 
 	if (hold) begin
 		seq <= seq + 1'd1;
