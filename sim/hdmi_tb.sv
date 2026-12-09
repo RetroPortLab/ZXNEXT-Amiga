@@ -57,6 +57,16 @@ initial forever begin                               // 36.32 ns  (227 units), x5
 	clk_pix_p = ~clk_pix_p;
 end
 
+`ifdef NTSC_CLK
+localparam SLACK = 1;
+`else
+localparam SLACK = 0;
+`endif
+`ifdef SRC_LACE
+`ifndef CLASSIC
+`define LACE_OUT          // an interlaced screen is sent as 576i / 480i
+`endif
+`endif
 // ---------------------------------------------------------------- source
 `ifdef SRC_PT
 // a DblPAL-like screen, not line-doubled: sent with its own timing
@@ -67,6 +77,8 @@ localparam CTS_LO = 28365, CTS_HI = 28385;
 localparam HT = 910, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;
 `ifdef CLASSIC
 localparam OHT = 858, OVT = 524, ODE = 480;   // 480p at the NTSC pixel clock
+`elsif LACE_OUT
+localparam OHT = 1716, OVT = 262, ODE = 240;  // 480i: fields of 262 and 263 lines
 `else
 localparam OHT = 858, OVT = 525, ODE = 480;   // standard 480p: 525 lines
 `endif
@@ -79,6 +91,8 @@ localparam CTS_LO = 26744, CTS_HI = 26764;
 localparam HT = 908, VT = 624, HDE = 80, VDE = 30, NX = 754, NY = 566;
 `ifdef CLASSIC
 localparam OHT = 864, OVT = 624, ODE = 576;
+`elsif LACE_OUT
+localparam OHT = 1728, OVT = 312, ODE = 288;  // 576i: fields of 312 and 313 lines
 `else
 localparam OHT = 864, OVT = 625, ODE = 576;   // standard 576p: 625 lines
 `endif
@@ -140,11 +154,16 @@ end
 
 wire [3:0] tp, tn;
 wire [10:0] pt_htot, pt_hact; wire [9:0] pt_vtot, pt_vact;
-hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .ntsc(ntsc), .pt(pt), .hold(hold),
+wire lace;
+`ifdef CLASSIC
+hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .classic(1'b1), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
+`else
+hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .classic(1'b0), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
+`endif
 	.pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact));
 
 hdmi_576p dut (
-	.ntsc(ntsc), .pt(pt), .pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact),
+	.ntsc(ntsc), .pt(pt), .lace(lace), .pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact),
 	.clk_sys(clk_sys), .rgb_in(rgb_in), .de_in(de_in), .vs_in(vs_in),
 	.pcm_l(saw), .pcm_r(~saw), .pcm_ce(pcm_ce), .dvi_mode(1'b0),
 `ifdef NTSC_CLK
@@ -169,12 +188,14 @@ hdmi_576p dut (
 localparam FCHK = 2;
 `elsif SRC_PT
 localparam FCHK = 2;
+`elsif LACE_OUT
+localparam FCHK = 10;                               // after the change to 576i / 480i
 `else
 localparam FCHK = 4;                                // after the first lock
 `endif
 integer frames = 0, errs = 0, pix_ok = 0, ser_ok = 0, ser_bad = 0;
 integer hcnt = 0, lcnt = 0, hs_len = 0, vs_lines = 0, de_lines = 0, de_px = 0;
-integer line_len = 0, last_line_len = 0, frame_lines = 0, min_hl = 9999, max_hl = 0;
+integer line_len = 0, last_line_len = 0, frame_lines = 0, min_hl = 9999, max_hl = 0, last_lcnt = 0, vs_clk = 0, vs_line = 0, vs_half = 0;
 reg hs_d = 0, vs_d = 0, de_d = 0;
 reg [10:0] hp = 0; reg [9:0] vp = 0;
 
@@ -182,10 +203,19 @@ reg [10:0] hp = 0; reg [9:0] vp = 0;
 always @(posedge clk_pix) if (!dut.rst_pix[3]) hdmi_tick(dut.tmds0, dut.tmds1, dut.tmds2, dut.rgb_o, dut.de_o, dut.vs_o);
 
 `ifdef HDMI_FIT
+`ifdef LACE_OUT
+wire [9:0]  vp2 = {vp[8:0], 1'b0};
+wire [20:0] hm = hp[10:1] * 11'd1072;
+wire [23:0] exp_px = {vp2, 1'b0, hm[19:10], 3'b101};
+`else
 wire [20:0] hm = hp * 11'd1072;
 wire [23:0] exp_px = {vp, 1'b0, hm[19:10], 3'b101};
+`endif
 `elsif SRC_PT
 wire [23:0] exp_px = {vp, hp, 3'b101};
+`elsif LACE_OUT
+wire [9:0]  vp2 = {vp[8:0], 1'b0};
+wire [23:0] exp_px = {vp2, 11'(hp[10:1] + 17), 3'b101};
 `else
 wire [23:0] exp_px = {vp, 11'(hp + 17), 3'b101};
 `endif
@@ -193,9 +223,13 @@ always @(posedge clk_pix) begin
 	hp <= dut.h; vp <= dut.v;
 	hs_d <= dut.hs_o; vs_d <= dut.vs_o; de_d <= dut.de_o;
 	hcnt <= hcnt + 1;
+	vs_clk <= (dut.vs_o && !vs_d) ? 1 : vs_clk + 1;
 	if (dut.hs_o && !hs_d) begin
 `ifdef CLASSIC
 		if (frames >= FCHK && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+`elsif LACE_OUT
+		// the simulated NTSC clock pair is a hair off 33/35 (the real one is exact): a clock now and then
+		if (frames >= FCHK && (hcnt < OHT - SLACK || hcnt > OHT + SLACK)) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
 `elsif SRC_PT
 		if (frames >= FCHK && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
 `else
@@ -206,7 +240,14 @@ always @(posedge clk_pix) begin
 	end
 	if (dut.vs_o && !vs_d) begin
 		if (frames >= FCHK) begin
+`ifdef LACE_OUT
+			// vertical sync to vertical sync: 312.5 or 262.5 lines for every field
+			if (vs_clk < (2 * OVT + 1) * OHT / 2 - SLACK || vs_clk > (2 * OVT + 1) * OHT / 2 + SLACK) begin errs = errs + 1; $display("field %0d: %0d clocks from the last vertical sync", frames, vs_clk); end
+			if (dut.h == dut.H_SS + 1) vs_line = vs_line + 1; else if (dut.h == dut.H_HALF + 1) vs_half = vs_half + 1;
+			else begin errs = errs + 1; $display("field %0d: vsync at clock %0d", frames, dut.h); end
+`else
 			if (lcnt != OVT) begin errs = errs + 1; $display("frame %0d: %0d lines", frames, lcnt); end
+`endif
 			if (de_lines != ODE) begin errs = errs + 1; $display("frame %0d: %0d DE lines", frames, de_lines); end
 		end
 `ifdef SRC_PT
@@ -217,7 +258,11 @@ always @(posedge clk_pix) begin
 	end
 	if (dut.de_o && !de_d) de_lines <= de_lines + 1;
 	if (frames >= FCHK && dut.de_o) begin
+`ifdef LACE_OUT
+		if (vp2 < NY) begin
+`else
 		if (vp < NY) begin
+`endif
 			if (dut.rgb_o !== exp_px) begin
 				errs = errs + 1;
 				if (errs < 10) $display("pixel (%0d,%0d) = %h want %h", hp, vp, dut.rgb_o, exp_px);
@@ -330,6 +375,10 @@ integer ok;
 initial begin
 `ifdef SRC_PT
 	#(64'd220_000_000_000);
+`elsif LACE_OUT
+	#(64'd400_000_000_000);
+	$display("fields with the vertical sync at the line start %0d, half a line on %0d", vs_line, vs_half);
+	if (vs_line < 3 || vs_half < 3) errs = errs + 1;
 `else
 	#(64'd250_000_000_000);
 `endif

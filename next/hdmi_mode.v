@@ -17,6 +17,10 @@
 // timing at a pixel clock equal to clk_sys.  The monitor must accept the
 // mode; nothing is scaled.
 //
+// An interlaced 15 kHz screen (a long and a short field in turn) is sent as
+// 576i or 480i (lace), unless the menu asks for the classic HDMI timing: each
+// Amiga line once, at the same line rate, so the screen weaves the fields.
+//
 // The mode changes after two frames in a row that ask for the same change.
 // HDMI is held in reset (hold) while the clocks are switched and while new
 // measurements are taken over.  A 15 kHz frame that is neither PAL nor NTSC
@@ -30,6 +34,8 @@ module hdmi_mode
 	input             vs,           // Amiga vertical sync (either polarity: edges are used)
 	input             de,           // picture enable of the signal sent to HDMI
 	input             bypass,       // line doubler: the screen mode has 27-31 kHz lines
+	input             classic,      // menu: classic HDMI timing (no 576i / 480i)
+	output reg        lace = 0,     // 576i / 480i (with ntsc): an interlaced screen
 	output reg        ntsc = 0,     // pixel clock select and 480p mode
 	output reg        pt = 0,       // pixel clock select and the Amiga's own timing
 	output reg        hold = 0,     // hold HDMI in reset: the clocks are changing
@@ -49,12 +55,21 @@ reg  [1:0] vs_s = 0;
 reg        vs_d = 0;
 reg [19:0] fp = 0;
 reg  [1:0] prev = 2'd3;
+reg        prev_l = 0;
+reg        long_p = 0;               // the last frame was a long field
+reg        target_l = 0;
+reg  [1:0] cl_s = 0;
 reg [12:0] seq = 0;
 reg  [1:0] target = 0;
 
 wire [1:0] cls = (fp >= PAL_MIN  && fp <= PAL_MAX)  ? 2'd0 :
                  (fp >= NTSC_MIN && fp <= NTSC_MAX) ? 2'd1 : 2'd3;
 wire [1:0] mode = pt ? 2'd2 : {1'b0, ntsc};
+// Interlace: vsync to vsync, both fields are 312.5 or 262.5 lines; from the
+// first picture line of one field to that of the next, a long field (313 or
+// 263 lines, clk_sys 1816 or 1820 a line) and a short one (312 or 262) in turn.
+reg [19:0] fpd = 0;
+reg        nf = 0, is_long = 0;
 
 // ------------------------------------------------------------------ measurement
 function [10:0] absd(input [10:0] a, input [10:0] b);
@@ -83,15 +98,24 @@ wire        pt_valid = hlen_ok && hlen >= 11'd600 && hlen <= 11'd1400 &&
                        absd(hlen, hlen_p) <= 11'd2 && absd({1'b0, vtot_m}, {1'b0, vtot_p}) <= 11'd1;
 wire  [1:0] want    = bypass ? (pt_valid ? 2'd2 : mode) :
                       (cls != 2'd3) ? cls : (pt ? 2'd0 : mode);
+wire        want_l  = ~cl_s[1] && want != 2'd2 && cls != 2'd3 && (is_long || long_p);
 wire        differs = pt && want == 2'd2 &&
                       (absd(hlen, pt_htot) > 11'd2 || absd({1'b0, vtot_m}, {1'b0, pt_vtot}) > 11'd2 ||
                        absd(hact_m, pt_hact) > 11'd8 || absd({1'b0, acnt}, {1'b0, pt_vact}) > 11'd8);
 
 always @(posedge clk) begin
 	vs_s <= {vs_s[0], vs};
+	cl_s <= {cl_s[0], classic};
 	vs_d <= vs_s[1];
 	de_d <= de;
 	if (fp != 20'hFFFFF) fp <= fp + 1'd1;
+	if (fpd != 20'hFFFFF) fpd <= fpd + 1'd1;
+	if (vs_s[1] & ~vs_d) nf <= 1;
+	if (de_rise && nf) begin
+		nf      <= 0;
+		fpd     <= 0;
+		is_long <= (fpd > 20'd567500 && fpd < 20'd570000) || (fpd > 20'd477750 && fpd < 20'd480000);
+	end
 
 	// line length, from the start of one picture line to the next
 	since <= de_rise ? 11'd1 : (&since ? since : since + 1'd1);
@@ -113,6 +137,8 @@ always @(posedge clk) begin
 	if (vs_s[1] & ~vs_d) begin
 		fp        <= 0;
 		prev      <= want;
+		prev_l    <= want_l;
+		long_p    <= is_long;
 		differs_p <= differs;
 		hlen_p    <= hlen;
 		vtot_p    <= vtot_m;
@@ -120,9 +146,10 @@ always @(posedge clk) begin
 		lcnt      <= 0;
 		acnt      <= 0;
 		wmax      <= 0;
-		if (!hold && ((want != mode && want == prev) || (differs && differs_p))) begin
-			hold   <= 1;
-			target <= want;
+		if (!hold && (((want != mode || want_l != lace) && want == prev && want_l == prev_l) || (differs && differs_p))) begin
+			hold     <= 1;
+			target   <= want;
+			target_l <= want_l;
 			seq    <= 0;
 			if (want == 2'd2) begin
 				pt_htot <= hlen;
@@ -138,6 +165,7 @@ always @(posedge clk) begin
 		if (seq == 13'd1024) begin               // HDMI is in reset: switch the clocks
 			ntsc <= (target == 2'd1);
 			pt   <= (target == 2'd2);
+			lace <= target_l;
 		end
 		if (&seq) hold <= 0;                     // 0.29 ms: the clock muxes have settled
 	end

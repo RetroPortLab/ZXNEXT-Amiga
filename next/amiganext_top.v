@@ -91,7 +91,7 @@ assign flash_cs_n_o = 1'b1;
 // ------------------------------------------------------------------ clocks
 wire clk_sys, clk_114, clk_ph, clk_pix, clk_pix5, locked, locked_hdmi;
 
-wire pix_ntsc, pix_pt, hdmi_hold;
+wire pix_ntsc, pix_pt, pix_lace, hdmi_hold;
 wire pal_beam, ntsc_clk_en;
 
 // An NTSC screen runs the Amiga from the NTSC clock (see clocks.v), once
@@ -264,6 +264,8 @@ hdmi_mode hdmi_mode
 	.vs     (hdmi_vs),
 	.de     (hdmi_de),
 	.bypass (hdmi_bypass),
+	.classic(video_cfg[10]),
+	.lace   (pix_lace),
 	.ntsc   (pix_ntsc),
 	.pt     (pix_pt),
 	.hold   (hdmi_hold),
@@ -290,6 +292,7 @@ hdmi_576p hdmi
 	.clk_x5  (clk_pix5),
 	.ntsc    (pix_ntsc),
 	.pt      (pix_pt),
+	.lace    (pix_lace),
 	.sys_ntsc(sys_ntsc),
 	.pt_htot (pt_htot),
 	.pt_vtot (pt_vtot),

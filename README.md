@@ -1,18 +1,24 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.62.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.63.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.62; a release zip may be a version or two behind it).
+(the source here is 0.12.63; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.63:** interlaced screens (AmigaVision's menu, Workbench in interlace) are now
+sent as real interlaced HDMI, 576i or 480i. The TV or monitor puts the two fields
+together, so the picture is sharp and steady instead of soft and flickering, and TVs that
+check the timing accept it. Other screens stay 576p or 480p. If a screen will not show
+576i or 480i, set **HDMI timing** on the Video page to *classic*.
 
 **New in 0.12.62:** HDMI now keeps to the exact standard 576p and 480p timing (625 and 525
 lines in every frame), including for interlaced screens such as AmigaVision's NTSC menu.
@@ -523,7 +529,7 @@ CD music plays through HDMI and the Next's audio out, mixed with the Amiga's sou
 ## Video options
 
 HDMI is 720 x 576 at 50 Hz for PAL screens and 720 x 480 at 60 Hz for NTSC ones, in the
-standard timing that every TV accepts. The KS3 has no memory free for a frame buffer, so there is no 720p or
+standard timing that every TV accepts; interlaced screens are sent interlaced (576i, 480i). The KS3 has no memory free for a frame buffer, so there is no 720p or
 1080p scaling (which also keeps the delay to a few lines).
 
 | Option | Choices | Notes |
@@ -531,7 +537,7 @@ standard timing that every TV accepts. The KS3 has no memory free for a frame bu
 | Scanlines | off, light (25%), medium (50%), dark (75%) | On HDMI and 31 kHz VGA; the menu itself is never dimmed |
 | HDMI width | 720 px, sharp; fit all 754 px | Sharp shows 720 of the Amiga's 754 pixels 1:1. Fit squeezes in the whole width, but fine hires detail can lose a column here and there |
 | HDMI position | -17 to +17 | Sharp mode only: moves which 720 pixels you see. Enter re-centres |
-| HDMI timing | standard, classic | **standard** (the default) keeps exactly to the 576p and 480p standard, which some TVs need. **classic** is the timing of 0.12.61 and before, for a screen that worked better with it |
+| HDMI timing | standard, classic | **standard** (the default) keeps exactly to the standard modes, which some TVs need: 576p and 480p, and 576i and 480i for interlaced screens. **classic** is the timing of 0.12.61 and before, for a screen that worked better with it |
 | VGA | as Next; 31 kHz; 15 kHz RGB | **as Next** (the default) follows the Next's own setting in `/machines/next/config.ini`: `scandoubler=0` (RGB) gives 15 kHz RGB for a SCART TV or arcade monitor (composite sync on the VGA HSYNC pin), otherwise 31 kHz VGA. A choice made here is not saved, so each launch follows the Next again. In 15 kHz RGB mode the menu shows on the SCART screen; HDMI shows the picture without it |
 | Status boxes | on, off | The coloured boxes at the top left (see Troubleshooting) |
 

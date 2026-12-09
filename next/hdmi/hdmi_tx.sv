@@ -33,6 +33,10 @@ module hdmi_tx
 	input  logic        vic_none,     // send no video code: not a CEA mode (leave unconnected if unused)
 	input  logic [10:0] len_in,       // this line's length in clocks, from its first clock (leave unconnected if unused)
 	input  logic        len_ok,       // len_in is given: lines may differ in length (leave unconnected if unused)
+	input  logic        nla_in,       // with len_ok: the next line has picture (fields may differ in length)
+	input  logic [6:0]  vic_in,       // with len_ok: the video code to send
+	input  logic        rep2_in,      // with len_ok: every pixel is sent twice (576i / 480i)
+	input  logic [10:0] aw_in,        // with len_ok: the picture width
 	output logic [9:0]  tmds0,        // blue
 	output logic [9:0]  tmds1,        // green
 	output logic [9:0]  tmds2         // red
@@ -41,7 +45,7 @@ module hdmi_tx
 // ------------------------------------------------------------ learn timing
 // cx counts pixels in the line with cx = 0 on the first active pixel; cy
 // counts lines with cy = 0 on the first active line of the frame.
-logic [10:0] cx = 0, since_rise = 0, line_len = 11'd908, act_w = 11'd754, de_cnt = 0;
+logic [10:0] cx = 0, since_rise = 0, line_len = 11'd908, act_wl = 11'd754, de_cnt = 0;
 logic [9:0]  cy = 0, act_h = 10'd574, frame_h = 10'd625, act_lines = 0;
 logic        de_d = 0, cur_has_de = 0, prev_has_de = 0, lens_valid = 0;
 logic [10:0] last_rise = 0;
@@ -50,6 +54,7 @@ logic [10:0] last_rise = 0;
 // (len_in); otherwise the learned length is used for every line.
 wire        use_len = (len_ok == 1'b1);
 wire [10:0] llen    = use_len ? len_in : line_len;
+wire [10:0] act_w   = use_len ? aw_in : act_wl;
 wire de_rise  = de & ~de_d;
 wire line_end = (cx == llen - 1'd1);
 
@@ -64,7 +69,7 @@ always_ff @(posedge clk) begin
 
 	if (de) de_cnt <= de_cnt + 1'd1;
 	if (~de & de_d) begin
-		if (de_cnt > 11'd300) act_w <= de_cnt;
+		if (de_cnt > 11'd300) act_wl <= de_cnt;
 		de_cnt <= 0;
 	end
 
@@ -110,7 +115,7 @@ end
 logic [10:0] hblank;
 logic [4:0]  num_packets;
 always_comb begin
-	hblank = line_len - act_w;
+	hblank = llen - act_w;
 	if (hblank < 11'd62) num_packets = 0;
 	else if (((hblank - 11'd30) >> 5) > 11'd18) num_packets = 5'd18;
 	else num_packets = 5'((hblank - 11'd30) >> 5);
@@ -124,7 +129,7 @@ logic        video_guard = 0, video_preamble = 0;
 logic        di_guard = 0, di_preamble = 0, di_period = 0;
 logic        next_line_active;
 
-assign next_line_active = (cy == frame_h - 1'd1) || (cy < act_h - 1'd1);
+assign next_line_active = use_len ? (nla_in == 1'b1) : (cy == frame_h - 1'd1) || (cy < act_h - 1'd1);
 
 wire di_period_inst = num_packets > 0 && cx >= act_w + 11'd14 && cx < act_w + 11'd14 + {num_packets, 5'd0};
 wire packet_enable  = di_period_inst && 5'(cx - act_w - 11'd14) == 5'd0;
@@ -153,7 +158,8 @@ logic [15:0] audio_word [1:0];
 assign audio_word[0] = audio_l;
 assign audio_word[1] = audio_r;
 
-wire [6:0] vic_now = (vic_none == 1'b1) ? 7'd0 : (VIC_ALT >= 0 && vic_alt == 1'b1) ? 7'(VIC_ALT) : 7'(VIC);
+wire [6:0] vic_now = use_len ? vic_in : (vic_none == 1'b1) ? 7'd0 : (VIC_ALT >= 0 && vic_alt == 1'b1) ? 7'(VIC_ALT) : 7'(VIC);
+wire [3:0] pr_now  = (use_len && rep2_in == 1'b1) ? 4'd1 : 4'd0;
 
 packet_picker #(
 	.VIDEO_ID_CODE(VIC),
@@ -166,7 +172,7 @@ packet_picker #(
 	.PRODUCT_DESCRIPTION({"AmigaNext", 56'd0}),
 	.SOURCE_DEVICE_INFORMATION(8'h08)    // PC general
 ) packet_picker (
-	.clk_pixel(clk), .audio_ce(audio_ce), .reset(reset), .vic(vic_now),
+	.clk_pixel(clk), .audio_ce(audio_ce), .reset(reset), .vic(vic_now), .pr(pr_now),
 	.video_field_end(video_field_end), .packet_enable(packet_enable),
 	.packet_pixel_counter(packet_pixel_counter), .audio_sample_word(audio_word),
 	.header(header), .sub(sub)
