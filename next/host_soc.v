@@ -65,6 +65,9 @@ module host_soc #(
 	output reg  [2:0] cache_test = 0,  // 68020 turbo cache test: [0] no chip RAM, [1] no recent words, [2] no look-ahead
 	output reg  [1:0] drive_snd = 0,   // floppy drive sounds: 0 off, 1 quiet, 2 loud
 	output reg        ntsc_clk_en = 1, // NTSC screens run from the NTSC clock (else the PAL clock throughout)
+	input      [31:0] hdmi_dbg,        // read 0x1F: [31:24] mode changes, [23:16] pass-through starts, [15] own timing, [14] NTSC, [13] passing through, [12] changing, [11] interlaced out, [10:0] line length
+	input      [31:0] hdmi_dbg_f,      // read 0x1E: [31:16] longest, [15:0] shortest frame in clk_sys / 16
+	output reg        hdmi_dbg_clr = 0, // write 0x1E bit 15: start counting again
 	output reg  [3:0] pi_setup = 4'd9, // Pi link: clocks the pins settle before REQ, and from ACK to taking data
 	output reg  [3:0] pi_latch = 4'd9,
 	output reg        pi_use = 0,      // offer the Pi memory board to the Amiga (the firmware: only with the 1 MB fast RAM)
@@ -323,7 +326,7 @@ always @(posedge clk) begin
 				6'h19: joy_mask <= mem_wdata[21:0];
 				6'h1F: joy_inj  <= mem_wdata[21:0];
 				6'h1B: video_cfg <= mem_wdata[15:0];
-				6'h1E: begin cd_speed <= mem_wdata[1:0]; cache_test <= mem_wdata[6:4]; drive_snd <= mem_wdata[9:8]; ntsc_clk_en <= ~mem_wdata[10]; end
+				6'h1E: begin cd_speed <= mem_wdata[1:0]; cache_test <= mem_wdata[6:4]; drive_snd <= mem_wdata[9:8]; ntsc_clk_en <= ~mem_wdata[10]; hdmi_dbg_clr <= mem_wdata[15]; end
 				6'h13: ak_cs <= mem_wdata[3:0];
 				6'h14: begin ak_din <= mem_wdata[15:0]; ak_wr <= 1; end
 				6'h16: begin cdda_din <= mem_wdata[15:0]; cdda_wr <= 1; end
@@ -359,6 +362,8 @@ always @(posedge clk) begin
 				6'h1A: mem_rdata_io <= {10'd0, joy_raw};
 				6'h1C: mem_rdata_io <= {31'd0, |bcrc};          // 1 = the last burst failed its CRC
 				6'h1D: mem_rdata_io <= {29'd0, pi_status};
+				6'h1E: mem_rdata_io <= hdmi_dbg_f;
+				6'h1F: mem_rdata_io <= hdmi_dbg;
 				default: mem_rdata_io <= 32'd0;
 			endcase
 			io_ack <= 1;

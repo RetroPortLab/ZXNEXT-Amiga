@@ -162,7 +162,7 @@ hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .lace_en(1'
 `else
 hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .lace_en(1'b0), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
 `endif
-	.pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact));
+	.pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact), .dbg_clr(1'b0));
 
 hdmi_576p dut (
 	.ntsc(ntsc), .pt(pt), .lace(lace), .pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact),

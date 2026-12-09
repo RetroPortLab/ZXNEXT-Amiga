@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.66"
+#define VERSION "NEXTAmiga 0.12.67"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -84,7 +84,8 @@ static const char *const ctest_names[4] = { "normal", "no chip RAM", "no recent 
 static uint8_t drivesnd;             // floppy drive sounds: 0 off, 1 quiet, 2 loud
 static uint8_t ntscclk = 1;          // NTSC screens from the NTSC clock (else the PAL clock throughout)
 static const char *const drivesnd_names[3] = { "off", "quiet", "loud" };
-static void cd_speed_reg(void) { CD_SPEED = cdspeed | (ctest ? 1u << (3 + ctest) : 0) | (drivesnd << 8) | (ntscclk ? 0 : 1u << 10); }
+static uint32_t cd_speed_val(void) { return cdspeed | (ctest ? 1u << (3 + ctest) : 0) | (drivesnd << 8) | (ntscclk ? 0 : 1u << 10); }
+static void cd_speed_reg(void) { CD_SPEED = cd_speed_val(); }
 static uint8_t pi64;                 // the Pi memory as its 64 MB board (Zorro III), not the 4 MB one (Zorro II)
 static uint8_t pi_ctl;               // PI_CTRL [1:0] as last written
 // Pi link timing, in 35 ns clocks (config file only): how long the pins settle
@@ -806,7 +807,7 @@ enum { MI_DF0, MI_DF1, MI_HD0, MI_HD1, MI_MACHINE, MI_KICK, MI_CHIP, MI_CHIPRAM,
 // with the pad buttons that do them, four pad buttons as keys, and defaults
 #define KEY_ROWS 4
 enum { OI_SWAP, OI_HDMI, OI_MIX, OI_FN0, OI_KEY0 = OI_FN0 + JI_COUNT, OI_DEF = OI_KEY0 + KEY_ROWS, OPT_ITEMS };
-enum { VI_SCAN, VI_FIT, VI_HPOS, VI_HTIM, VI_VGA, VI_BOXES, VID_ITEMS };
+enum { VI_SCAN, VI_FIT, VI_HPOS, VI_HTIM, VI_VGA, VI_BOXES, VI_HDMI, VID_ITEMS };
 // drives and system page; the last three are the 68020's and the CD32's (AGA core)
 enum { SI_FSPEED, SI_FDRIVES, SI_DSND, SI_TV, SI_NCLK, SI_PAD, SI_FCHIP, SI_FKICK, SI_CDSPEED, SI_CTEST, SYS_ITEMS_ALL };
 #define SYS_ITEMS (aga_build ? SYS_ITEMS_ALL : SI_FCHIP)
@@ -946,9 +947,29 @@ static void draw_menu(void)
 			case VI_HTIM:  osd_item(l, IC_VIDEO, "HDMI timing", hdmitiming_names[hdmitiming], sel, 1); break;
 			case VI_VGA:   osd_item(l, IC_VIDEO, "VGA", vga_mode == 1 ? "31 kHz" : vga_mode == 2 ? "15 kHz RGB" : video15k ? "as Next: RGB" : "as Next: 31 kHz", sel, 1); break;
 			case VI_BOXES: osd_item(l, IC_VIDEO, "Status boxes", statusbar ? "on" : "off", sel, 1); break;
+			case VI_HDMI:  osd_item(l, IC_VIDEO, "HDMI seen", "Enter clears", sel, 0); break;
 			}
 		}
-		draw_footer("\x1e \x1f change   Esc back", 0);
+		// what the HDMI output has met since the counts were cleared (to report)
+		{
+			uint32_t st = HDMI_SEEN, fr = HDMI_FRAMES;
+			unsigned fmin = (fr & 0xFFFF) * 16 / 908, fmax = (fr >> 16) * 16 / 908;
+			char a[32];
+			if (st & 0x8000) strlcpy_(a, "own timing", sizeof(a));
+			else snprintf_(a, sizeof(a), "%s%s", st & 0x4000 ? "480" : "576", st & 0x800 ? "i" : "p");
+			if (st & 0x1000) strlcat_(a, " (changing)", sizeof(a));
+			osd_item(9, IC_VIDEO, "  Now", a, 0, 0);
+			snprintf_(a, sizeof(a), "%u clocks", (unsigned)(st & 0x7FF));
+			osd_item(10, IC_VIDEO, "  Line", a, 0, 0);
+			if ((fr & 0xFFFF) == 0xFFFF) strlcpy_(a, "none yet", sizeof(a));
+			else snprintf_(a, sizeof(a), "%u-%u lines", fmin, fmax);
+			osd_item(11, IC_VIDEO, "  Frames", a, 0, 0);
+			snprintf_(a, sizeof(a), "%u", (unsigned)(st >> 24));
+			osd_item(12, IC_VIDEO, "  Mode changes", a, 0, 0);
+			snprintf_(a, sizeof(a), "%u%s", (unsigned)((st >> 16) & 0xFF), st & 0x2000 ? " (now)" : "");
+			osd_item(13, IC_VIDEO, "  Pass-through", a, 0, 0);
+		}
+		draw_footer(menu_sel == VI_HDMI ? "Enter: count again from now" : "\x1e \x1f change   Esc back", 0);
 	}
 	else if (menu_mode == M_SYS) {
 		draw_title("Drives and system");
@@ -1177,6 +1198,7 @@ static void menu_key(int k)
 			case VI_HTIM:  hdmitiming = (hdmitiming + (d < 0 ? 2 : 1)) % 3; break;
 			case VI_VGA:   vga_mode = (vga_mode + (d < 0 ? 2 : 1)) % 3; break;
 			case VI_BOXES: statusbar ^= 1; break;
+			case VI_HDMI:  if (k == MK_ENTER) { CD_SPEED = cd_speed_val() | (1u << 15); cd_speed_reg(); } break;
 			}
 			set_misc();
 			cfg_save();

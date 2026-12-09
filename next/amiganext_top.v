@@ -92,6 +92,9 @@ assign flash_cs_n_o = 1'b1;
 wire clk_sys, clk_114, clk_ph, clk_pix, clk_pix5, locked, locked_hdmi;
 
 wire pix_ntsc, pix_pt, pix_lace, hdmi_hold;
+wire [31:0] hdmi_dbg, hdmi_dbg_f;   // what HDMI has seen, for the menu (hdmi_mode)
+wire        hdmi_dbg_clr;
+wire [10:0] hdmi_dbg_hlen;
 wire pal_beam, ntsc_clk_en;
 
 // An NTSC screen runs the Amiga from the NTSC clock (see clocks.v), once
@@ -210,6 +213,9 @@ amiganext_core core
 	.video_cfg   (video_cfg),
 	.pal_beam    (pal_beam),
 	.ntsc_clk_en (ntsc_clk_en),
+	.hdmi_dbg    (hdmi_dbg),
+	.hdmi_dbg_f  (hdmi_dbg_f),
+	.hdmi_dbg_clr(hdmi_dbg_clr),
 	.pi_in       (accel_io),
 	.pi_out      (pi_out),
 	.pi_oe       (pi_oe)
@@ -272,8 +278,15 @@ hdmi_mode hdmi_mode
 	.pt_htot(pt_htot),
 	.pt_vtot(pt_vtot),
 	.pt_hact(pt_hact),
-	.pt_vact(pt_vact)
+	.pt_vact(pt_vact),
+	.dbg_clr    (hdmi_dbg_clr),
+	.dbg_changes(hdmi_dbg[31:24]),
+	.dbg_bypass (hdmi_dbg[23:16]),
+	.dbg_fmin   (hdmi_dbg_f[15:0]),
+	.dbg_fmax   (hdmi_dbg_f[31:16]),
+	.dbg_hlen   (hdmi_dbg_hlen)
 );
+assign hdmi_dbg[15:0] = {pix_pt, pix_ntsc, hdmi_bypass, hdmi_hold, pix_lace, hdmi_dbg_hlen};
 
 hdmi_576p hdmi
 (
