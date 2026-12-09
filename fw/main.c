@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.63"
+#define VERSION "NEXTAmiga 0.12.64"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -494,6 +494,12 @@ static void pi_start(void)
 	pi_puts("nextpi\r"); delay_ms(PI_LOGIN_MS(1500));
 	pi_puts("killall anpiram 2>/dev/null\r");   // one left from an earlier start
 	pi_puts("D=/tmp; [ -d /ram ] && D=/ram\r"); // AlpineNext's RAM disk, else /tmp
+	// The program runs at real-time priority; Linux keeps 5% for itself,
+	// taken here as half a millisecond in every ten rather than 50 ms in
+	// every second.  AlpineNext's tape player is stopped (in the background:
+	// the console keeps reading what is typed).  On NextPi these do nothing.
+	pi_puts("echo 9500 >/proc/sys/kernel/sched_rt_runtime_us; echo 10000 >/proc/sys/kernel/sched_rt_period_us\r");
+	pi_puts("(rc-service tapeplayer stop) >/dev/null 2>&1 &\r");
 	delay_ms(200);
 	pi_puts("base64 -d >$D/anpiram <<'ANPI'\r");
 	for (int i = 0; pi_prog_b64[i]; i++) { pi_puts(pi_prog_b64[i]); pi_puts("\r"); delay_ms(5); }

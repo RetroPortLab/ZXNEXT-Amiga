@@ -1,18 +1,23 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.63.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.64.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.63; a release zip may be a version or two behind it).
+(the source here is 0.12.64; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.64:** steadier Pi memory with AlpineNext (AGA core). The Pi program now runs
+ahead of everything else on the Pi, so AlpineNext's own services no longer hold it up, and it
+keeps its pins set as they should be. AlpineNext's tape player is stopped while the Amiga uses
+the Pi; switch the Next off and on to have it back.
 
 **New in 0.12.63:** interlaced screens (AmigaVision's menu, Workbench in interlace) are now
 sent as real interlaced HDMI, 576i or 480i. The TV or monitor puts the two fields

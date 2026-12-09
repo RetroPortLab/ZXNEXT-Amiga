@@ -100,6 +100,8 @@ static long sys6(long n, long a, long b, long c, long d, long e, long f)
 #define SYS_setsid       66
 #define SYS_setpriority  97
 #define SYS_mlockall      152
+#define SYS_sched_setscheduler 156
+#define SCHED_FIFO       1
 #define SYS_mmap2        192
 #define O_RDWR_SYNC      (02 | 04010000)
 #define PROT_RW          3
@@ -133,6 +135,11 @@ static int platform_init(void)
 	sys6(SYS_setsid, 0, 0, 0, 0, 0, 0);
 	sys6(SYS_setpriority, 0 /* PRIO_PROCESS */, 0, -20, 0, 0, 0);
 	sys6(SYS_mlockall, 3 /* MCL_CURRENT | MCL_FUTURE */, 0, 0, 0, 0, 0);   // never wait for a page
+	// real-time: the system's own services (AlpineNext runs a web panel, a
+	// tape player, file shares...) no longer take turns with this program;
+	// Linux still keeps a small share of each second for itself
+	static int prio = 50;
+	sys6(SYS_sched_setscheduler, 0, SCHED_FIFO, (long)&prio, 0, 0, 0);
 	return 1;
 }
 
@@ -184,6 +191,28 @@ static inline void ack(uint32_t level)
 	if (level) gpio_set(1u << PIN_ACK); else gpio_clr(1u << PIN_ACK);
 }
 
+// wait for a new access (AD inputs): as wait_req, and while waiting long,
+// put this program's pins back as they should be now and then, in case
+// something else on the Pi changed them
+static uint32_t idle_w[3];
+static uint32_t wait_req_idle(uint32_t req)
+{
+	uint32_t l, n = 0;
+	for (;;) {
+		l = gpio_lev();
+		if (((l >> PIN_REQ) & 1) == req) {
+			if (++n == (1u << 20)) {
+				n = 0;
+				for (int r = 0; r < 3; r++) if (gpio_fsel_get(r) != idle_w[r]) gpio_fsel(r, idle_w[r]);
+				gpio_set(1u << PIN_READY);
+			}
+			continue;
+		}
+		l = gpio_lev();
+		if (((l >> PIN_REQ) & 1) != req) return l;
+	}
+}
+
 // wait until REQ differs from req; return the pin levels then
 static inline uint32_t wait_req(uint32_t req)
 {
@@ -223,7 +252,7 @@ int ENTRY(void)
 	}
 
 	gpio_clr(ctl);
-	for (int r = 0; r < 3; r++) gpio_fsel(r, in_w[r]);
+	for (int r = 0; r < 3; r++) { gpio_fsel(r, in_w[r]); idle_w[r] = in_w[r]; }
 
 	for (uint32_t i = 0; i < RAM_WORDS; i++) ram[i] = 0;
 
@@ -244,7 +273,7 @@ int ENTRY(void)
 
 	for (;;) {
 		// step 1: address and command
-		wait_req(req); req ^= 1;
+		wait_req_idle(req); req ^= 1;
 		uint32_t l   = gpio_lev();                 // read again: all pins settled
 		uint32_t a21 = ad_from_pins(l) | (((l >> 16) & 0x1F) << 16);
 		uint32_t a   = ((page << 21) | a21) & (RAM_WORDS - 1);
