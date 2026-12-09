@@ -159,17 +159,20 @@ PLLE2_BASE #(
 );
 BUFG bpfb (.I(pfb), .O(pfb_buf));
 
-// HDMI for NTSC screens: clk_sys x 33 = 936.375 MHz VCO, / 35 = 26.7536 MHz,
-// / 7 = 133.768 MHz (from the NTSC clock: 944.625 MHz, 26.989 / 134.946 MHz).  858 of these clocks last exactly one doubled NTSC line
-// (910 clk_sys), as 864 clocks of 27 MHz last one doubled PAL line.
+// HDMI for NTSC screens: clk_sys x 52 = 1475.5 MHz VCO, / 55 = 26.827 MHz,
+// / 11 = 134.14 MHz (from the NTSC clock: 1488.5 MHz, 27.0636 / 135.32 MHz).
+// Minimig's NTSC lines are 227 colour clocks like PAL's (1816 clk_sys, 908
+// doubled), so 858 of these clocks are within 0.06% of a doubled line, and a
+// 262-line frame within 0.14% of 525 lines of 480p (33/35 before: 0.4%).
+// 1717 of them are one Amiga line (480i).
 wire nfb, n0, n1, locked_pal, locked_ntsc, locked_pt;
 PLLE2_BASE #(
 	.BANDWIDTH       ("OPTIMIZED"),
 	.CLKIN1_PERIOD   (35.242),
 	.DIVCLK_DIVIDE   (1),
-	.CLKFBOUT_MULT   (33),
-	.CLKOUT0_DIVIDE  (7),
-	.CLKOUT1_DIVIDE  (35),
+	.CLKFBOUT_MULT   (52),
+	.CLKOUT0_DIVIDE  (11),
+	.CLKOUT1_DIVIDE  (55),
 	.STARTUP_WAIT    ("FALSE")
 ) plln (
 	.CLKIN1  (clk_sys),

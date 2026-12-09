@@ -2,11 +2,11 @@
 // own signal, and the changeover between the three pixel clock pairs.
 //
 //   576p  (PAL, 15 kHz screens)   864 clocks per line at 27 MHz
-//   480p  (NTSC, 15 kHz screens)  858 clocks per line at 26.7536 MHz
+//   480p  (NTSC, 15 kHz screens)  858 clocks per line at 52/55 of clk_sys
 //   own   (27-31 kHz screens)     the Amiga's own line and frame, 28.375 MHz
 //
 // 576p has exactly the line period of a doubled PAL line (908 clk_sys), and
-// 480p at 33/35 of clk_sys that of a doubled NTSC line (910 clk_sys), so each
+// 480p at 52/55 of clk_sys nearly that of a doubled NTSC line (908 clk_sys), so each
 // has standard, constant line lengths and stays in step with the Amiga
 // without a frame buffer.
 //
@@ -75,7 +75,8 @@ wire [1:0] cls = (fp >= PAL_MIN  && fp <= PAL_MAX)  ? 2'd0 :
 wire [1:0] mode = pt ? 2'd2 : {1'b0, ntsc};
 // Interlace: vsync to vsync, both fields are 312.5 or 262.5 lines; from the
 // first picture line of one field to that of the next, a long field (313 or
-// 263 lines, clk_sys 1816 or 1820 a line) and a short one (312 or 262) in turn.
+// 263 lines of 1816 clk_sys: Minimig's NTSC lines are as long as PAL's) and a
+// short one (312 or 262) in turn.
 reg [19:0] fpd = 0;
 reg        nf = 0, is_long = 0;
 
@@ -122,7 +123,7 @@ always @(posedge clk) begin
 	if (de_rise && nf) begin
 		nf      <= 0;
 		fpd     <= 0;
-		is_long <= (fpd > 20'd567500 && fpd < 20'd570000) || (fpd > 20'd477750 && fpd < 20'd480000);
+		is_long <= (fpd > 20'd567500 && fpd < 20'd570000) || (fpd > 20'd476700 && fpd < 20'd480000);
 	end
 
 	// line length, from the start of one picture line to the next

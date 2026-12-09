@@ -135,7 +135,7 @@ wire  [9:0] pt_vfp = {2'b00, pt_vtot[9:2]} - {2'b00, pt_vact[9:2]};
 wire [10:0] H_ACT = mpt ? pt_hact          : mi ? 11'd1440 : 11'd720;
 wire [10:0] H_SS  = mpt ? pt_hact + 11'd16 : mi ? (m480 ? 11'd1478 : 11'd1464) : m480 ? 11'd736 : 11'd732;
 wire [10:0] H_SE  = mpt ? pt_hact + 11'd56 : mi ? (m480 ? 11'd1602 : 11'd1590) : m480 ? 11'd798 : 11'd796;
-wire [10:0] H_TOT = mpt ? pt_htot          : mi ? (m480 ? 11'd1716 : 11'd1728) : m480 ? 11'd858 : 11'd864;
+wire [10:0] H_TOT = mpt ? pt_htot          : mi ? (m480 ? 11'd1717 : 11'd1728) : m480 ? 11'd858 : 11'd864;   // 480i: an Amiga line at 52/55 of clk_sys
 wire  [9:0] V_ACT = mpt ? pt_vact          : mi ? (m480 ? 10'd240 : 10'd288) : m480 ? 10'd480 : 10'd576;
 wire  [9:0] V_SS  = mpt ? pt_vact + pt_vfp + 10'd1 : mi ? (m480 ? 10'd244 : 10'd290) : m480 ? 10'd489 : 10'd581;
 wire  [9:0] V_SE  = mpt ? pt_vact + pt_vfp + 10'd4 : mi ? (m480 ? 10'd247 : 10'd293) : m480 ? 10'd495 : 10'd586;
@@ -189,8 +189,8 @@ reg                bl_ok = 0, bp_ok = 0;
 
 reg  signed [13:0] delta = 0;               // clocks to add to the standard lines of a frame
 reg         rl_pend = 0;                    // re-align at the end of this line
-reg  signed  [3:0] extra = 0;               // clocks added to this line (-4 .. 4)
-reg  signed  [3:0] mi_adj = 0;              // 576i / 480i: clocks to add to the next line
+reg  signed  [4:0] extra = 0;               // clocks added to this line (-4 .. 4; 576i / 480i -15 .. 15)
+reg  signed  [4:0] mi_adj = 0;              // 576i / 480i: clocks to add to the next line
 wire        [10:0] hd_adj = h - LOCKH - 11'd1;
 // delta spread over the lines: step = delta x 1024 / lines (x 105/64 or 125/64,
 // 0.14% over, which the correction takes up), added each line to a 10-bit fraction
@@ -199,7 +199,7 @@ wire signed  [7:0] kk = m480 ? 8'sd125 : 8'sd105;
 wire signed [15:0] step = stepm[21:6];
 reg   [9:0] frac = 0;
 wire signed [15:0] fsum = $signed({6'd0, frac}) + step;
-wire [10:0] h_last = H_TOT - 11'd1 + {{7{extra[3]}}, extra};
+wire [10:0] h_last = H_TOT - 11'd1 + {{6{extra[4]}}, extra};
 
 // distance between the output's reference point and the Amiga frame start
 wire        refpt = (v == LOCKV) && (h == LOCKH);
@@ -221,7 +221,7 @@ always @(posedge clk_pix) begin
 		h <= 0;
 		v <= (v >= V_TOT - 1'd1) ? 10'd0 : v + 1'd1;
 		if (std && rl_pend) begin v <= LOCKV + 1'd1; rl_pend <= 0; end
-		extra <= std ? fsum[13:10] : mi ? mi_adj : 4'sd0;
+		extra <= std ? {fsum[13], fsum[13:10]} : mi ? mi_adj : 5'sd0;
 		mi_adj <= 0;
 		frac  <= fsum[9:0];
 	end
@@ -259,7 +259,7 @@ always @(posedge clk_pix) begin
 				v <= LOCKV;
 				// 576i / 480i: a few clocks either way are taken up by the next
 				// line's length (hdmi_tx is told it), not by a jump
-				if (mi && h <= LOCKH + 11'd8 && h + 11'd6 >= LOCKH) mi_adj <= hd_adj[3:0];
+				if (mi && h <= LOCKH + 11'd16 && h + 11'd14 >= LOCKH) mi_adj <= hd_adj[4:0];
 				else if (h > LOCKH + 11'd2 || h + 11'd2 < LOCKH) h <= LOCKH + 1'd1;
 			end
 		end
@@ -322,8 +322,8 @@ end
 // from the NTSC clock 26.98929 MHz / 48 kHz = 62975/112.
 // Own timing: 28.375 MHz / 48 kHz = 28375/48 (NTSC clock: 28625/48).
 reg [16:0] acc = 0;
-wire [16:0] a_step = mpt ? 17'd48 : m480 ? 17'd112 : 17'd2;
-wire [16:0] a_mod  = mpt ? (mns ? 17'd28625 : 17'd28375) : m480 ? (mns ? 17'd62975 : 17'd62425) : 17'd1125;
+wire [16:0] a_step = mpt ? 17'd48 : m480 ? 17'd132 : 17'd2;
+wire [16:0] a_mod  = mpt ? (mns ? 17'd28625 : 17'd28375) : m480 ? (mns ? 17'd74425 : 17'd73775) : 17'd1125;   // 480p: clk_sys x 52/55 / 48 kHz
 reg        audio_ce = 0;
 always @(posedge clk_pix) begin
 	audio_ce <= 0;

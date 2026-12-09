@@ -38,12 +38,12 @@ initial begin
 		clk_pix_t = ~clk_pix_t;
 	end
 end
-// NTSC pair: clk_sys x 33/35 (26.7536 MHz) and five times that
+// NTSC pair: clk_sys x 52/55 (26.827 MHz; 27.064 MHz from the NTSC clock) and five times that
 initial forever begin
 `ifdef NTSC_CLK
-	repeat (5) begin #3633.44 clk_x5_n = ~clk_x5_n; end   // from the NTSC clock (28.625 MHz)
+	repeat (5) begin #3623.45538 clk_x5_n = ~clk_x5_n; end   // from the NTSC clock (28.625 MHz)
 `else
-	repeat (5) begin #3665.454545 clk_x5_n = ~clk_x5_n; end
+	repeat (5) begin #3655.384615 clk_x5_n = ~clk_x5_n; end
 `endif
 	clk_pix_n = ~clk_pix_n;
 end
@@ -74,7 +74,7 @@ localparam HT = 1032, VT = 565, HDE = 60, VDE = 30, NX = 880, NY = 512;
 localparam OHT = 1032, OVT = 565, ODE = 512;
 localparam CTS_LO = 28365, CTS_HI = 28385;
 `elsif SRC_NTSC
-localparam HT = 910, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;
+localparam HT = 908, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;   // Minimig's NTSC lines are 227 colour clocks, as PAL's
 `ifdef CLASSIC
 localparam OHT = 858, OVT = 524, ODE = 480;   // 480p at the NTSC pixel clock
 `elsif LACE_OUT
@@ -83,9 +83,9 @@ localparam OHT = 1716, OVT = 262, ODE = 240;  // 480i: fields of 262 and 263 lin
 localparam OHT = 858, OVT = 525, ODE = 480;   // standard 480p: 525 lines
 `endif
 `ifdef NTSC_CLK
-localparam CTS_LO = 26979, CTS_HI = 26999;    // from the NTSC clock: 26.98929 MHz
+localparam CTS_LO = 27054, CTS_HI = 27074;    // from the NTSC clock: 27.0636 MHz
 `else
-localparam CTS_LO = 26744, CTS_HI = 26764;
+localparam CTS_LO = 26817, CTS_HI = 26837;
 `endif
 `else
 localparam HT = 908, VT = 624, HDE = 80, VDE = 30, NX = 754, NY = 566;

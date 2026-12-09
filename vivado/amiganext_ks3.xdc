@@ -38,7 +38,7 @@ set_false_path -from [get_ports {ram_data_io*}]
 set_false_path -from [get_ports {accel_io*}]
 set_false_path -to   [get_ports {accel_io*}]
 
-# HDMI runs from its own PLLs: 27/135 MHz (PAL), 26.75/133.8 MHz (NTSC) or
+# HDMI runs from its own PLLs: 27/135 MHz (PAL), 26.83/134.1 MHz (NTSC) or
 # 28.375/141.875 MHz (the Amiga's own timing), one pair at a time through clock muxes. Crossings from clk_sys are a line
 # buffer and toggle synchronisers, so the two domains are asynchronous.
 set_clock_groups -asynchronous \
