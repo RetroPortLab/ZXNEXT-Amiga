@@ -30,6 +30,8 @@ module hdmi_576p
 	input  [15:0] pcm_r,
 	input         pcm_ce,
 	input         dvi_mode,
+	input         nomute,       // config: no 2.5 s of silence after a restart
+	input         avi_std,      // config: the picture described as the Next's own core does
 	input         ntsc,         // from hdmi_mode: 480p, and clk_pix is the NTSC clock
 	input         pt,           // from hdmi_mode: the Amiga's own timing, and clk_pix = clk_sys in frequency
 	input         lace,         // from hdmi_mode (with ntsc): 576i / 480i for an interlaced screen
@@ -352,7 +354,9 @@ localparam MUTE_W = 8;                      // the unit test: a few clocks
 localparam MUTE_W = 26;                     // 2^26 clocks of 27 MHz: 2.5 s
 `endif
 reg [MUTE_W-1:0] mute_c = 0;
-wire       mute = ~&mute_c;
+(* ASYNC_REG = "TRUE" *) reg [1:0] nm_s = 0;
+always @(posedge clk_pix) nm_s <= {nm_s[0], nomute};
+wire       mute = ~&mute_c & ~nm_s[1];
 always @(posedge clk_pix or posedge rst)
 	if (rst) mute_c <= 0;
 	else if (mute) mute_c <= mute_c + 1'd1;
@@ -378,6 +382,7 @@ hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VI
 	.vic_in  (mi ? (m480 ? 7'd6 : 7'd21) : (m480 ? 7'd2 : 7'd17)),
 	.rep2_in (mi),             // 576i / 480i: every pixel sent twice
 	.aw_in   (H_ACT),
+	.avi_std (avi_std),
 	.tmds0   (tmds0),
 	.tmds1   (tmds1),
 	.tmds2   (tmds2)

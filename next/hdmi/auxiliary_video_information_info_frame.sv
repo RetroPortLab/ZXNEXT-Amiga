@@ -22,7 +22,8 @@ module auxiliary_video_information_info_frame
 )
 (
     input  logic [6:0]  vic,     // AmigaNext: the video code as a signal (it can change with the mode)
-    input  logic [3:0]  pr,      // AmigaNext: pixel repetition as a signal (in place of PIXEL_REPETITION)
+    input  logic [3:0]  pr,
+    input  logic        std,     // AmigaNext: describe the picture as the Next's own core does (4:3, format valid, full-range RGB)      // AmigaNext: pixel repetition as a signal (in place of PIXEL_REPETITION)
     output logic [23:0] header,
     output logic [55:0] sub [3:0]
 );
@@ -41,9 +42,9 @@ assign header = {{3'b0, LENGTH}, VERSION, {1'b1, TYPE}};
 logic [7:0] packet_bytes [27:0];
 
 assign packet_bytes[0] = 8'd1 + ~(header[23:16] + header[15:8] + header[7:0] + packet_bytes[13] + packet_bytes[12] + packet_bytes[11] + packet_bytes[10] + packet_bytes[9] + packet_bytes[8] + packet_bytes[7] + packet_bytes[6] + packet_bytes[5] + packet_bytes[4] + packet_bytes[3] + packet_bytes[2] + packet_bytes[1]);
-assign packet_bytes[1] = {1'b0, VIDEO_FORMAT, ACTIVE_FORMAT_INFO_PRESENT, BAR_INFO, SCAN_INFO};
-assign packet_bytes[2] = {COLORIMETRY, PICTURE_ASPECT_RATIO, ACTIVE_FORMAT_ASPECT_RATIO};
-assign packet_bytes[3] = {IT_CONTENT, EXTENDED_COLORIMETRY, RGB_QUANTIZATION_RANGE, NON_UNIFORM_PICTURE_SCALING};
+assign packet_bytes[1] = std ? 8'h10 : {1'b0, VIDEO_FORMAT, ACTIVE_FORMAT_INFO_PRESENT, BAR_INFO, SCAN_INFO};
+assign packet_bytes[2] = std ? 8'h19 : {COLORIMETRY, PICTURE_ASPECT_RATIO, ACTIVE_FORMAT_ASPECT_RATIO};
+assign packet_bytes[3] = std ? 8'h08 : {IT_CONTENT, EXTENDED_COLORIMETRY, RGB_QUANTIZATION_RANGE, NON_UNIFORM_PICTURE_SCALING};
 assign packet_bytes[4] = {1'b0, vic};
 assign packet_bytes[5] = {YCC_QUANTIZATION_RANGE, CONTENT_TYPE, pr | PIXEL_REPETITION};
 

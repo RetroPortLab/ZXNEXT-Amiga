@@ -37,6 +37,7 @@ module hdmi_tx
 	input  logic [6:0]  vic_in,       // with len_ok: the video code to send
 	input  logic        rep2_in,      // with len_ok: every pixel is sent twice (576i / 480i)
 	input  logic [10:0] aw_in,        // with len_ok: the picture width
+	input  logic        avi_std,      // describe the picture as the Next's own core does (leave unconnected if unused)
 	output logic [9:0]  tmds0,        // blue
 	output logic [9:0]  tmds1,        // green
 	output logic [9:0]  tmds2         // red
@@ -172,7 +173,7 @@ packet_picker #(
 	.PRODUCT_DESCRIPTION({"AmigaNext", 56'd0}),
 	.SOURCE_DEVICE_INFORMATION(8'h08)    // PC general
 ) packet_picker (
-	.clk_pixel(clk), .audio_ce(audio_ce), .reset(reset), .vic(vic_now), .pr(pr_now),
+	.clk_pixel(clk), .audio_ce(audio_ce), .reset(reset), .vic(vic_now), .pr(pr_now), .avi_std(avi_std == 1'b1),
 	.video_field_end(video_field_end), .packet_enable(packet_enable),
 	.packet_pixel_counter(packet_pixel_counter), .audio_sample_word(audio_word),
 	.header(header), .sub(sub)
