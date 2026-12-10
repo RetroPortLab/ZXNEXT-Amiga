@@ -181,6 +181,9 @@ hdmi_576p dut (
 	.ntsc(ntsc), .pt(pt), .lace(lace), .pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact),
 	.clk_sys(clk_sys), .rgb_in(rgb_in), .de_in(de_in), .vs_in(vs_in),
 	.pcm_l(saw), .pcm_r(~saw), .pcm_ce(pcm_ce), .dvi_mode(1'b0),
+`ifdef HDMI_ALT_TX
+	.alt_tx(1'b1),
+`endif
 `ifdef NTSC_CLK
 	.sys_ntsc(1'b1),
 `else

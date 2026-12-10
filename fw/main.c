@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.72"
+#define VERSION "NEXTAmiga 0.12.73"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -102,6 +102,7 @@ static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 72
 static uint8_t hdmitiming;           // HDMI timing: 0 progressive (576p / 480p), 1 interlaced (576i / 480i
                                      // for interlaced screens), 2 classic (0.12.61 and before)
 static uint8_t hdmimute = 1;         // config file only: 0 = no 2.5 s of HDMI silence after a restart
+static uint8_t hdmitx;               // config file only, A500 build: 1 = the Next core's own HDMI encoder
 static uint8_t hdmiinfo;             // config file only: 1 = the picture described as the Next's own core does
 static const char *hdmitiming_names[] = { "progressive", "interlaced", "classic" };
 static uint8_t hpos = 17;            // HDMI crop start, 0..34 (17 = centred)
@@ -165,7 +166,7 @@ static void cfg_save(void)
 	snprintf_(line, sizeof(line), "joyswap=%u\n", joyswap);              f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "scanlines=%u\n", scanlines);          f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hdmifit=%u\nhdmitiming=%u\n", hdmifit, hdmitiming);              f_write(&f, line, strlen(line), &n);
-	snprintf_(line, sizeof(line), "hdmimute=%u\nhdmiinfo=%u\n", hdmimute, hdmiinfo);                f_write(&f, line, strlen(line), &n);
+	snprintf_(line, sizeof(line), "hdmimute=%u\nhdmiinfo=%u\nhdmitx=%u\n", hdmimute, hdmiinfo, hdmitx);                f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "hpos=%u\n", hpos);                    f_write(&f, line, strlen(line), &n);
 	snprintf_(line, sizeof(line), "statusbar=%u\n", statusbar);          f_write(&f, line, strlen(line), &n);
 	{
@@ -231,6 +232,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "hdmitiming")) { hdmitiming = atoi_(v); if (hdmitiming > 2) hdmitiming = 0; }
 			else if (!strcmp(l, "hdmimute")) hdmimute = v[0] != '0';
 			else if (!strcmp(l, "hdmiinfo")) hdmiinfo = v[0] == '1';
+			else if (!strcmp(l, "hdmitx")) hdmitx = v[0] == '1';
 			else if (!strcmp(l, "hdmiclassic") && v[0] == '1') hdmitiming = 2;   // 0.12.62 to 0.12.64
 			else if (!strcmp(l, "hpos")) { hpos = atoi_(v); if (hpos > 34) hpos = 17; }
 			else if (!strcmp(l, "statusbar")) statusbar = v[0] == '1';
@@ -384,7 +386,7 @@ static int find_kickstart(void)
 
 static void set_video(void)
 {
-	VIDEO = scanlines | (hdmifit << 2) | (hpos << 3) | (statusbar << 9) | ((hdmitiming == 2) << 10) | ((hdmitiming == 1) << 11) | (!hdmimute << 12) | (hdmiinfo << 13);
+	VIDEO = scanlines | (hdmifit << 2) | (hpos << 3) | (statusbar << 9) | ((hdmitiming == 2) << 10) | ((hdmitiming == 1) << 11) | (!hdmimute << 12) | (hdmiinfo << 13) | (hdmitx << 14);
 }
 
 // The Next's own video setting, as NextZXOS keeps it: scandoubler=0 is
