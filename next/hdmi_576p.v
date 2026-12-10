@@ -31,7 +31,6 @@ module hdmi_576p
 	input         pcm_ce,
 	input         dvi_mode,
 	input         nomute,       // config: no 2.5 s of silence after a restart
-	input         alt_tx,       // config: the Next core's own HDMI encoder in place of hdmi_tx (builds with HDMI_ALT_TX)
 	input         avi_std,      // config: the picture described as the Next's own core does
 	input         ntsc,         // from hdmi_mode: 480p, and clk_pix is the NTSC clock
 	input         pt,           // from hdmi_mode: the Amiga's own timing, and clk_pix = clk_sys in frequency
@@ -357,13 +356,16 @@ localparam MUTE_W = 26;                     // 2^26 clocks of 27 MHz: 2.5 s
 reg [MUTE_W-1:0] mute_c = 0;
 (* ASYNC_REG = "TRUE" *) reg [1:0] nm_s = 0;
 always @(posedge clk_pix) nm_s <= {nm_s[0], nomute};
-wire       mute = ~&mute_c & ~nm_s[1];
+wire       mute = ~&mute_c & ~nm_s[1];             // the sound is silent
+// nothing at all is sent, the clock included, for the first eighth of that
+// (0.3 s): a clean break for the screen to lock again.  A longer one and
+// some screens give the input up and do not come back.
+wire       gap  = mute & ~|mute_c[MUTE_W-1:MUTE_W-3];
 always @(posedge clk_pix or posedge rst)
 	if (rst) mute_c <= 0;
 	else if (mute) mute_c <= mute_c + 1'd1;
 
 wire [9:0] tmds0, tmds1, tmds2;
-wire [9:0] tx0, tx1, tx2;
 hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VIC(17), .VIC_ALT(2)) tx
 (
 	.clk     (clk_pix),
@@ -373,8 +375,8 @@ hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VI
 	.hs      (~hs_o),          // 576p syncs are negative: the wire level is low in the pulse
 	.vs      (~vs_o),
 	.audio_ce(audio_ce),
-	.audio_l (smp_pix[31:16]),
-	.audio_r (smp_pix[15:0]),
+	.audio_l (mute ? 16'd0 : smp_pix[31:16]),
+	.audio_r (mute ? 16'd0 : smp_pix[15:0]),
 	.dvi_mode(dvi_mode),
 	.vic_alt (m480),           // 480p: VIC 2, 720x480p 4:3, so screens keep the 4:3 shape
 	.vic_none(mpt),            // own timing: not a CEA mode
@@ -385,45 +387,18 @@ hdmi_tx #(.VIDEO_RATE(27.0E6), .VIDEO_RATE_HZ(27000000), .AUDIO_RATE(48000), .VI
 	.rep2_in (mi),             // 576i / 480i: every pixel sent twice
 	.aw_in   (H_ACT),
 	.avi_std (avi_std),
-	.tmds0   (tx0),
-	.tmds1   (tx1),
-	.tmds2   (tx2)
+	.tmds0   (tmds0),
+	.tmds1   (tmds1),
+	.tmds2   (tmds2)
 );
 
-`ifdef HDMI_ALT_TX
-// A second encoder to compare with on a screen that shows nothing: the one
-// the ZX Spectrum Next's own core uses (next/nxhdmi), fed the same frame.
-wire [9:0] nx0, nx1, nx2;
-nx_hdmi nx
-(
-	.I_CLK_PIXEL   (clk_pix),
-	.I_R           (rgb_o[23:16]),
-	.I_G           (rgb_o[15:8]),
-	.I_B           (rgb_o[7:0]),
-	.I_BLANK       (~de_o),
-	.I_HSYNC       (~hs_o),
-	.I_VSYNC       (~vs_o),
-	.I_576P_N      (m480),
-	.I_AUDIO_ENABLE(~dvi_mode),
-	.I_AUDIO_PCM_L (smp_pix[31:16]),
-	.I_AUDIO_PCM_R (smp_pix[15:0]),
-	.O_RED         (nx2),
-	.O_GREEN       (nx1),
-	.O_BLUE        (nx0)
-);
-(* ASYNC_REG = "TRUE" *) reg [1:0] alt_s = 0;
-always @(posedge clk_pix) alt_s <= {alt_s[0], alt_tx};
-assign {tmds2, tmds1, tmds0} = alt_s[1] ? {nx2, nx1, nx0} : {tx2, tx1, tx0};
-`else
-assign {tmds2, tmds1, tmds0} = {tx2, tx1, tx0};
-`endif
 
 // serialiser, as hdmi_out_xilinx_a7.vhd in the Next core
 reg [2:0] mod5 = 0;
 reg [9:0] sh_r = 0, sh_g = 0, sh_b = 0, sh_c = 0;
 (* ASYNC_REG = "TRUE" *) reg [1:0] mute_x = 2'b11;
 always @(posedge clk_x5) begin
-	mute_x <= {mute_x[0], mute};
+	mute_x <= {mute_x[0], gap};
 	if (mod5[2]) begin
 		mod5 <= 0;
 		sh_r <= mute_x[1] ? 10'd0 : tmds2;

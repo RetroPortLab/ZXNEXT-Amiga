@@ -314,7 +314,6 @@ hdmi_576p hdmi
 	.pcm_ce  (pcm_ce),
 	.dvi_mode(misc[2]),
 	.nomute  (video_cfg[12]),      // config file: hdmimute=0
-	.alt_tx  (video_cfg[14]),      // config file: hdmitx=1 (A500 build only)
 	.avi_std (video_cfg[13]),      // config file: hdmiinfo=1
 	.classic (video_cfg[10]),      // menu: HDMI timing Classic (0.12.56 and before)
 	.fit     (video_cfg[2]),

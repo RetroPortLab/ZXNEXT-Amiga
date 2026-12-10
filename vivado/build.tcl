@@ -58,9 +58,7 @@ if {$aga} {
 		$root/rtl/fx68k/fx68kAlu.sv \
 		$root/rtl/fx68k/uaddrPla.sv ]
 	read_verilog $root/next/cpu68k.v
-	# the Next core's own HDMI encoder, to compare with (config file: hdmitx=1); the A1200 build has no room for it
-	read_verilog [list $root/next/nxhdmi/nx_hdmi_gh.v $root/next/nxhdmi/nx_hdmidataencoder.v]
-	set defines [list HDMI_ALT_TX]
+	set defines [list]
 }
 read_verilog [list \
 	$root/next/amiganext_top.v \
