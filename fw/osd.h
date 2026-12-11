@@ -5,7 +5,7 @@
 #define OSD_COLS  32
 
 // line styles: each text line has its own text and background colour
-enum { ST_BODY, ST_TITLE, ST_SEL, ST_FOOT, ST_WARN, ST_DIM, ST_COUNT };
+enum { ST_BODY, ST_TITLE, ST_SEL, ST_FOOT, ST_WARN, ST_DIM, ST_BANANA, ST_COUNT };
 
 void osd_clear(void);
 void osd_print(int line, const char *s, int invert);   // invert: the selection bar

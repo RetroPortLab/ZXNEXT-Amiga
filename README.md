@@ -1,14 +1,14 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.79.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.80.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.79; a release zip may be a version or two behind it).
+(the source here is 0.12.80; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
@@ -86,8 +86,8 @@ Good to know:
 
 Screens differ in what they accept. Work down this list and stop when the picture holds.
 
-1. **Nothing at all when the core starts.** Look for the row of small status boxes at the
-   top left. If you can use a VGA screen, the menu is there too, and settings can be changed from it.
+1. **Nothing at all when the core starts.** If you can use a VGA screen, the menu is there
+   too, and settings can be changed from it.
 2. **Kickstart or Workbench shows, but the screen goes blank when a game or AmigaVision starts.**
    Turn on **Force PAL** (menu, Drives and system). The core then always sends 720 x 576 at
    50 Hz and never changes mode, which is the signal the most screens hold on to. American
@@ -118,10 +118,6 @@ for the AGA core. Add or change these lines, one per line:
 | `ntscclk=0` | NTSC clock: 0 PAL, 1 NTSC |
 | `hdmimute=0` | No gap in the HDMI signal when the mode changes (0 is the default) |
 
-The **HDMI seen** lines at the bottom of the Video page show what the core is sending
-(576 or 480, the line length, how many times the mode has changed). They are worth noting
-down if you report a screen that will not work.
-
 On an Amiga screen that will not show at all, hold both mouse buttons while the Amiga
 starts: Kickstart's Early Startup screen appears, a plain screen from which you can boot
 without the startup-sequence.
@@ -131,6 +127,11 @@ For anything else (no sound, a floppy that won't boot, joysticks, CD32), see
 
 ## What's new
 
+**New in 0.12.80:** A tidier start: the start-up screen now shows a banana while the Pi memory
+loads, in place of the test read-outs, and the core starts sooner. The HDMI read-out has gone
+from the Video page. The 68020's **Cache test** setting is now remembered, and a new card starts
+with it at *no chip RAM*.
+
 **New in 0.12.79:** **Force PAL** on the System page. When it is on, the Amiga always runs PAL
 frames, even when a program asks for NTSC, so HDMI stays at 720 x 576, 50 Hz and never changes mode.
 NTSC software then runs about a sixth slower, as it did on a PAL Amiga. It is off unless you turn it on.
@@ -139,8 +140,7 @@ NTSC software then runs about a sixth slower, as it did on a PAL Amiga. It is of
 frame and every line at exactly the standard length, by keeping the HDMI clock in step with the
 Amiga. It is for screens that reject the other three. It covers normal and interlaced screens, PAL
 and NTSC (NTSC needs **NTSC clock** set to NTSC); anything else is sent as *progressive* sends it.
-The picture blinks when a program turns interlace on or off. The **Now** line on the Video page
-says *exact* when it is in step.
+The picture blinks when a program turns interlace on or off.
 
 **New in 0.12.77:** A guide for showing AmigaVision on a screen that stays blank (now in
 "Help me"). The menu computer now does its

@@ -90,7 +90,9 @@ mkdir "!RD!\amiga"
 	echo The README beside the machines folder is the user guide.
 ) > "!RD!\amiga\readme.txt"
 copy /y "..\README.md" "!RD!\" >nul
-powershell -NoProfile -Command "Compress-Archive -Path '!RD!\*' -DestinationPath '!RD!.zip' -Force"
+rem tar writes the folders with / in their names (PowerShell's zip wrote \, which other systems unpack as odd file names)
+tar -a -c -f "!RD!.zip" -C "!RD!" README.md amiga machines 2>nul
+if not exist "!RD!.zip" powershell -NoProfile -Command "Compress-Archive -Path '!RD!\*' -DestinationPath '!RD!.zip' -Force"
 echo.
 echo ===== release =====
 echo   release\!REL!\

@@ -16,9 +16,9 @@
 #define OSD_CMD_COLOURS 0x60
 
 // Workbench 1.3 colours: blue, white, black, orange
-static const uint8_t style_fg[ST_COUNT]    = { 0xFF, 0xFF, 0x00, 0xDB, 0xFF, 0x92 };
-static const uint8_t style_bg[ST_COUNT]    = { 0x01, 0x0A, 0xF0, 0x05, 0xC0, 0x01 };
-static const uint8_t style_solid[ST_COUNT] = { 1,    1,    1,    1,    1,    1    };
+static const uint8_t style_fg[ST_COUNT]    = { 0xFF, 0xFF, 0x00, 0xDB, 0xFF, 0x92, 0xFC };   // the last: yellow, for the banana
+static const uint8_t style_bg[ST_COUNT]    = { 0x01, 0x0A, 0xF0, 0x05, 0xC0, 0x01, 0x01 };
+static const uint8_t style_solid[ST_COUNT] = { 1,    1,    1,    1,    1,    1,    1    };
 
 static uint8_t osdbuf[OSD_LINES * 256];
 static uint8_t line_style[OSD_LINES];
