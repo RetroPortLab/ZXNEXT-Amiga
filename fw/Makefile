@@ -1,9 +1,9 @@
-# AmigaNext control CPU firmware (RV32IM, PicoRV32)
+# AmigaNext control CPU firmware (RV32I with multiply, no divide, PicoRV32)
 # Needs clang + ld.lld (any recent LLVM) or set CC/LD to a riscv32 GCC.
 CC      := clang
 LD      := ld.lld
 OBJCOPY := llvm-objcopy
-TARGET  := --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32
+TARGET  := --target=riscv32-unknown-elf -march=rv32ic_zmmul -mabi=ilp32
 CFLAGS  := $(TARGET) -Os -ffreestanding -fno-common -fno-strict-aliasing -ffunction-sections -fdata-sections \
            $(EXTRA) -Wall -Wno-unused-function -Wno-initializer-overrides -Wno-empty-body -I. -Ifatfs -Iinclude
 SRCS    := main.c lib.c sd.c fdd.c osd.c input.c ide.c cdimg.c cd32.c fatfs/ff.c fatfs/ffunicode.c

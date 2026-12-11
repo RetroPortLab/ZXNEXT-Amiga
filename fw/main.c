@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.76"
+#define VERSION "NEXTAmiga 0.12.77"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.

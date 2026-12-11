@@ -119,7 +119,7 @@ picorv32 #(
 	.ENABLE_REGS_DUALPORT(1),
 	.BARREL_SHIFTER    (1),
 	.ENABLE_MUL        (1),
-	.ENABLE_DIV        (1),
+	.ENABLE_DIV        (0),   // divides are done in the firmware (fw/lib.c)
 	.CATCH_MISALIGN    (0),
 	.CATCH_ILLINSN     (0),
 	.PROGADDR_RESET    (32'h0000_0000),

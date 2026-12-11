@@ -8,11 +8,15 @@ There are two cores; install both, side by side.
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.76; a release zip may be a version or two behind it).
+(the source here is 0.12.77; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.77:** A guide for showing AmigaVision on a screen that stays blank (see
+"AmigaVision on a difficult screen" under Troubleshooting). The menu computer now does its
+divisions in software, which frees room in the AGA core; nothing changes in use.
 
 **New in 0.12.76:** The Pi memory now starts the careful way. The core talks to the Pi and listens to
 its answers: it waits for a Pi that is still starting up, logs in if it has to, checks the memory
@@ -597,7 +601,7 @@ to *interlaced*: then they are sent as 576i or 480i). The KS3 has no memory free
 | Scanlines | off, light (25%), medium (50%), dark (75%) | On HDMI and 31 kHz VGA; the menu itself is never dimmed |
 | HDMI width | 720 px, sharp; fit all 754 px | Sharp shows 720 of the Amiga's 754 pixels 1:1. Fit squeezes in the whole width, but fine hires detail can lose a column here and there |
 | HDMI position | -17 to +17 | Sharp mode only: moves which 720 pixels you see. Enter re-centres |
-| HDMI timing | progressive, interlaced, classic | **progressive** (the default) sends 576p or 480p in the standard timing every screen shows. **interlaced** sends interlaced screens as 576i or 480i: sharpest on a TV, but many PC monitors show nothing. **classic** is the timing of 0.12.61 and before (`hdmitiming=0`, `1` or `2` in the config file) |
+| HDMI timing | progressive, interlaced, classic | **progressive** sends 576p or 480p in the standard timing. **interlaced** sends interlaced screens as 576i or 480i: sharpest on a TV, but many PC monitors show nothing. **classic** (the default) is the timing of 0.12.61 and before, which has shown a picture on every screen tried (`hdmitiming=0`, `1` or `2` in the config file) |
 | VGA | as Next; 31 kHz; 15 kHz RGB | **as Next** (the default) follows the Next's own setting in `/machines/next/config.ini`: `scandoubler=0` (RGB) gives 15 kHz RGB for a SCART TV or arcade monitor (composite sync on the VGA HSYNC pin), otherwise 31 kHz VGA. A choice made here is not saved, so each launch follows the Next again. In 15 kHz RGB mode the menu shows on the SCART screen; HDMI shows the picture without it |
 | Status boxes | on, off | The coloured boxes at the top left (see Troubleshooting) |
 
@@ -704,6 +708,27 @@ are on until the menu software starts, then follow the **Status boxes** video op
 | A menu change did nothing | Machine, Kickstart, chipset, memory, CPU and hard disk changes wait for **Apply changes and reset** |
 | CD32 stays on the animation | Check the extended ROM is there (`cd32_ext.rom`) and the CD: line shows a `.cue` |
 | Build stops at "couldn't read file" | Type `cd C:/amiganext/vivado` first in the Tcl Shell |
+
+### AmigaVision on a difficult screen
+
+AmigaVision's menu is an NTSC interlaced screen (640 x 400), the hardest kind for a strict
+TV or monitor. If Workbench shows but the menu is blank, or the picture drops out when the
+menu appears, try these in order:
+
+1. **HDMI timing: classic** on the core's Video page (the default on a new install).
+2. **Use AmigaVision's medium menu.** In the AmigaVision menu choose **Options**, then
+   **Launcher Res**, then **medium**. That menu is not interlaced (640 x 200), the same
+   kind of screen as Workbench, and AmigaVision remembers the choice. If you can't see the
+   menu to change it, change it once over VGA or on another screen.
+3. **Run everything in PAL**, if your screen accepts 50 Hz (most TVs do; some PC monitors
+   start at 56 Hz and will not). PAL is the core's most exact picture. Set **TV standard**
+   to PAL on the core's Video page, and in AmigaVision's Options set the video mode to
+   **Force PAL** so games stay in PAL too. NTSC games then run a little slow, as they did
+   on a PAL Amiga.
+
+If no screen shows at all, hold both mouse buttons while the Amiga starts: Kickstart's
+Early Startup screen appears, a plain screen from which you can boot without the
+startup-sequence and reach a Shell.
 
 ## Limits and coming soon
 

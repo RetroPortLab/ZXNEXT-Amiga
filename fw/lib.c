@@ -166,8 +166,36 @@ uint64_t __ashldi3(uint64_t a, int b)
 	return ((uint64_t)hi << 32) | lo;
 }
 
+// 32-bit divide and remainder: the control CPU has no divide instructions
+// (its divider was left out to make room), so the compiler calls these.
+static uint32_t udivmod32(uint32_t n, uint32_t d, uint32_t *rem)
+{
+	uint32_t q = 0, bit = 1;
+	if (!d) { if (rem) *rem = n; return 0xFFFFFFFFu; }
+	while (d < n && !(d & 0x80000000u)) { d <<= 1; bit <<= 1; }
+	while (bit) {
+		if (n >= d) { n -= d; q |= bit; }
+		d >>= 1; bit >>= 1;
+	}
+	if (rem) *rem = n;
+	return q;
+}
+uint32_t __udivsi3(uint32_t n, uint32_t d) { return udivmod32(n, d, 0); }
+uint32_t __umodsi3(uint32_t n, uint32_t d) { uint32_t r; udivmod32(n, d, &r); return r; }
+int32_t __divsi3(int32_t n, int32_t d)
+{
+	uint32_t q = udivmod32(n < 0 ? 0u - (uint32_t)n : (uint32_t)n, d < 0 ? 0u - (uint32_t)d : (uint32_t)d, 0);
+	return (int32_t)(((n < 0) != (d < 0)) ? 0u - q : q);
+}
+int32_t __modsi3(int32_t n, int32_t d)
+{
+	uint32_t r;
+	udivmod32(n < 0 ? 0u - (uint32_t)n : (uint32_t)n, d < 0 ? 0u - (uint32_t)d : (uint32_t)d, &r);
+	return (int32_t)(n < 0 ? 0u - r : r);
+}
+
 // 64-bit divide and remainder for FatFs's exFAT code (file offsets and sizes
-// are 64-bit there).  Nearly every call fits in 32 bits: the CPU divides those.
+// are 64-bit there).  Nearly every call fits in 32 bits and takes the short way.
 uint64_t __udivdi3(uint64_t n, uint64_t d)
 {
 	if (!(n >> 32) && !(d >> 32)) return (uint32_t)n / (uint32_t)d;
