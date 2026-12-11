@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.74"
+#define VERSION "NEXTAmiga 0.12.75"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -99,9 +99,9 @@ static void pi_ctrl(uint8_t v) { pi_ctl = v; PI_CTRL = v | (pi64 ? 4 : 0) | (pi_
 static const char *const mix_names[] = { "off", "25%", "50%", "mono" };
 static uint8_t scanlines;            // 0 off, 1 25 %, 2 50 %, 3 75 %
 static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 720 of HDMI
-static uint8_t hdmitiming;           // HDMI timing: 0 progressive (576p / 480p), 1 interlaced (576i / 480i
+static uint8_t hdmitiming = 2;       // HDMI timing: 0 progressive (576p / 480p), 1 interlaced (576i / 480i
                                      // for interlaced screens), 2 classic (0.12.61 and before)
-static uint8_t hdmimute = 1;         // config file only: 0 = no 2.5 s of HDMI silence after a restart
+static uint8_t hdmimute;             // config file only: 1 = 0.3 s with no HDMI signal after a restart, then 2 s of silence
 static uint8_t hdmiinfo;             // config file only: 1 = the picture described as the Next's own core does
 static const char *hdmitiming_names[] = { "progressive", "interlaced", "classic" };
 static uint8_t hpos = 17;            // HDMI crop start, 0..34 (17 = centred)
@@ -114,25 +114,35 @@ static const char *search_dirs[] = { "/amiga", "/machines/amiga", "" };
 
 // ------------------------------------------------------------ machine presets
 // One menu line sets chipset, memory, CPU and Kickstart for a stock machine;
-// changing any of those by hand makes it "Custom".
+// changing any of those by hand makes it "Custom".  The tuned ones (tune)
+// also set the 68020's fast chip RAM and Kickstart and the Pi board's size,
+// or the TV standard: those are System page lines, set as the preset is
+// picked, and act at the next reset like the rest.
 typedef struct {
 	const char *key, *name;
 	uint8_t chipset, chipram, extram, cpu, cd32;
+	uint8_t tune;             // PT_ bits
 	const char *kicks[4];     // first one found in /amiga (or /machines/amiga, /) is used
 } preset_t;
 
+enum { PT_SPEED = 1, PT_FAST = 2, PT_PI64 = 4, PT_NTSC = 8 };   // set the speed lines (PT_FAST: on, else off; PT_PI64: the 64 MB Pi board), NTSC
+
 static const preset_t presets_ocs[] = {
-	{ "a500",  "A500 (1.3, 1 MB)",  0x00, 0, 1, 0, 0, { "kick13.rom", "kick34005.rom", "kick.rom", 0 } },
-	{ "a500p", "A500+ (2.04, 1 MB)", 0x08, 1, 0, 0, 0, { "kick204.rom", "kick37175.rom", "kick20.rom", "kick.rom" } },
-	{ "a600",  "A600 (2.05, 1 MB)",  0x08, 1, 0, 0, 0, { "kick205.rom", "kick37350.rom", "kick31.rom", "kick.rom" } },
-	{ "a500x", "A500 + 1 MB (2 MB)",  0x08, 1, 2, 0, 0, { "kick13.rom", "kick204.rom", "kick.rom", 0 } },
+	{ "a500",  "A500 (1.3, 1 MB)",  0x00, 0, 1, 0, 0, 0, { "kick13.rom", "kick34005.rom", "kick.rom", 0 } },
+	{ "a500p", "A500+ (2.04, 1 MB)", 0x08, 1, 0, 0, 0, 0, { "kick204.rom", "kick37175.rom", "kick20.rom", "kick.rom" } },
+	{ "a600",  "A600 (2.05, 1 MB)",  0x08, 1, 0, 0, 0, 0, { "kick205.rom", "kick37350.rom", "kick31.rom", "kick.rom" } },
+	{ "a500x", "A500 + 1 MB (2 MB)",  0x08, 1, 2, 0, 0, 0, { "kick13.rom", "kick204.rom", "kick.rom", 0 } },
 };
 static const preset_t presets_aga[] = {
-	{ "a500",   "A500 (1.3, 1 MB)",  0x00, 0, 1, 0, 0, { "kick13.rom", "kick34005.rom", "kick.rom", 0 } },
-	{ "a600",   "A600 (2.05, 1 MB)", 0x08, 1, 0, 0, 0, { "kick205.rom", "kick37350.rom", "kick31.rom", "kick.rom" } },
-	{ "a1200",  "A1200 (2 MB)",          0x10, 3, 0, 2, 0, { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },
-	{ "a1200f", "A1200 + 1 MB fast", 0x10, 3, 3, 2, 0, { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },
-	{ "cd32",   "CD32",                  0x10, 3, 0, 2, 1, { 0, 0, 0, 0 } },
+	{ "a500",   "A500 (1.3, 1 MB)",  0x00, 0, 1, 0, 0, 0, { "kick13.rom", "kick34005.rom", "kick.rom", 0 } },
+	{ "a600",   "A600 (2.05, 1 MB)", 0x08, 1, 0, 0, 0, 0, { "kick205.rom", "kick37350.rom", "kick31.rom", "kick.rom" } },
+	{ "a1200",  "A1200 (2 MB)",          0x10, 3, 0, 2, 0, 0, { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },
+	{ "a1200f", "A1200 + 1 MB fast", 0x10, 3, 3, 2, 0, 0, { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },
+	{ "cd32",   "CD32",                  0x10, 3, 0, 2, 1, 0, { 0, 0, 0, 0 } },
+	{ "bananas",  "Bananas",      0x10, 3, 3, 3, 0, PT_SPEED | PT_FAST | PT_PI64, { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },   // everything at its fastest, Pi memory
+	{ "split",    "Banana Split", 0x10, 3, 3, 2, 0, PT_SPEED,                     { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },   // at bus speed, for what Bananas upsets
+	{ "baby",     "Baby Bananas", 0x10, 3, 2, 3, 0, PT_SPEED | PT_FAST,           { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },   // Bananas with no Pi
+	{ "yankee",   "Yankee",       0x10, 3, 0, 2, 0, PT_NTSC,                      { "kick_a1200.rom", "kick31.rom", "kick40068.rom", "kick.rom" } },   // an American A1200
 };
 static const preset_t *presets;
 static int npresets;
@@ -1122,6 +1132,8 @@ static void apply_preset(int m)
 	chipram  = pr->chipram;
 	extram   = pr->extram;
 	cputype  = pr->cpu;
+	if (pr->tune & PT_SPEED) { fastchip = fastkick = (pr->tune & PT_FAST) != 0; pi64 = (pr->tune & PT_PI64) != 0; }
+	if (pr->tune & PT_NTSC) { ntsc = 1; ntscclk = 1; cd_speed_reg(); }
 	if (!cd32 && !find_named_kick(pr->kicks, kick_path))
 		printf_("machine: no %s Kickstart found, keeping %s\n", pr->name, kick_path);
 	cfg_sanitise();

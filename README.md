@@ -1,18 +1,24 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.74.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.75.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.74; a release zip may be a version or two behind it).
+(the source here is 0.12.75; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.75:** Four tuned machines on the AGA core's Machine line: **Bananas** (everything at its
+fastest, with the Pi memory: the one for AmigaVision), **Banana Split** (the same machine at normal
+speed, for games Bananas upsets), **Baby Bananas** (Bananas for a Next with no Pi) and **Yankee**
+(an American A1200 at 60 Hz). A new install now starts with no HDMI gap and classic HDMI timing,
+the settings that showed a picture on every screen tried.
 
 **New in 0.12.74:** After the core starts or changes screen mode, the HDMI picture now comes back in a
 third of a second (it was two and a half), with the sound silent a little longer. Screens that gave
@@ -494,6 +500,10 @@ Enter or Right picks the next machine, Left the previous one.
 | A600: KS 2.05, 1 MB chip | A1200: 2 MB chip |
 | A500 + 1 MB: 1 MB chip + 1 MB slow | A1200 + 1 MB fast RAM |
 | Custom | CD32 |
+| | Bananas: 68020 turbo, 2 MB chip, Pi memory (64 MB), fast chip RAM and Kickstart |
+| | Banana Split: 68020, 2 MB chip, Pi memory (4 MB), chip RAM and Kickstart at bus speed |
+| | Baby Bananas: Bananas with 1 MB slow RAM, for a Next with no Pi |
+| | Yankee: an A1200 set to NTSC (60 Hz), on the NTSC clock |
 | | Custom |
 
 Changing Kickstart, chipset, RAM or CPU by hand switches to **Custom**, which
