@@ -41,6 +41,10 @@ module hdmi_576p
 	input  [10:0] pt_hact,      // picture width
 	input   [9:0] pt_vact,      // and height
 	input         classic,      // 576p/480p re-aligned to every Amiga frame (0.12.56 and before)
+	input   [1:0] ex,           // from hdmi_mode: exact timing (1 interlaced screen, 2 long frames only)
+	output [16:0] ps_rate,      // exact timing: phase steps for the pixel clock (clocks.v), signed
+	output reg    ps_tgl = 0,   // changes after ps_rate has
+	output        ex_lock,      // exact timing: in step with the Amiga
 	input         fit,          // squeeze all 754 Amiga pixels into 720 (nearest)
 	input   [5:0] crop,         // otherwise: first Amiga pixel shown (17 = centred)
 
@@ -121,11 +125,13 @@ reg         mns = 0;                        // clk_sys is the NTSC clock (likewi
 reg         mpt = 0;                        // the Amiga's own timing (changes only while in reset)
 reg   [1:0] lc_s = 0;
 reg         mi = 0;                         // 576i / 480i (likewise)
+reg   [1:0] ex_s0 = 0, ex_s1 = 0, mx = 0;   // exact timing (likewise)
 always @(posedge clk_pix) begin
 	lc_s   <= {lc_s[0], lace & ~pt};    mi   <= lc_s[1];
 	ntsc_s <= {ntsc_s[0], ntsc}; m480 <= ntsc_s[1];
 	sn_s <= {sn_s[0], sys_ntsc}; mns <= sn_s[1];
 	pt_ss  <= {pt_ss[0], pt};    mpt  <= pt_ss[1];
+	ex_s0  <= ex; ex_s1 <= ex_s0; mx <= ex_s1;
 end
 // own timing: sync 16 clocks after the picture, vertical sync a quarter of the way into the blanking
 wire  [9:0] pt_vfp = {2'b00, pt_vtot[9:2]} - {2'b00, pt_vact[9:2]};
@@ -163,6 +169,17 @@ wire [10:0] H_HALF = m480 ? 11'd620 : 11'd600;       // H_SS less half a line, f
 //
 // Classic timing (classic = 1): the vertical counter is set at every Amiga
 // frame start, so a frame has as many lines as the Amiga frame.
+//
+// Exact timing (mx != 0, with the standard timing): the lines keep their
+// standard length too.  The output is set to the Amiga frame once (the first
+// frame of the mode) and then runs free; the pixel clock is kept in step
+// instead, by stepping its phase at a steady rate (clocks.v).  All the
+// clocks come from one oscillator, so the rate each exact clock needs is a
+// known figure; to it is added a part of where the Amiga frame started
+// against the output's reference point, summed over two frames (the two
+// fields of an interlaced screen start half a line either side of it, in
+// turn), which holds the two in place.  More than a line apart, the output
+// is set to the Amiga frame again.
 reg [10:0] h = 0;
 reg  [9:0] v = 0;
 reg [2:0] sync_s = 0;
@@ -177,6 +194,20 @@ wire        long_last = fp > (m480 ? 20'd450450 : 20'd540000);   // the field ju
 reg   [1:0] cl_s = 0;
 reg         std = 0;                        // standard timing in use (576p and 480p)
 always @(posedge clk_pix) begin cl_s <= {cl_s[0], classic}; std <= ~cl_s[1] & ~mpt & ~mi; end
+wire        exa = std && (mx != 2'd0);      // exact timing in use
+reg         xlk = 0;                        // exact: the output has been set to the Amiga frame
+reg         xgo = 0;                        // exact: two frames measured since the output was set
+reg   [1:0] xr = 2'b11;                     // HDMI was in reset (a mode change): start again
+always @(posedge clk_pix or posedge rst)
+	if (rst) xr <= 2'b11;
+	else     xr <= {xr[0], 1'b0};
+reg  signed [16:0] rate = 0;                // exact: phase steps (+ slower), 65536 = the most
+reg  signed [12:0] err_l = 0;               // the frame before's distance from the reference point
+// the rate each exact clock needs (clocks.v), (1 - wanted / made) x 56 x VCO /
+// clk_114 x 16 x 65536: 480p interlaced 31.5 clocks a frame slower, 576p
+// long frames 12.4 faster, 480p long frames 45 slower; 576p interlaced has
+// the exact clock (and no steps: ps_step sends none for it)
+wire signed [16:0] rate0 = (mx == 2'd2) ? (m480 ? 17'sd34488 : -17'sd8006) : 17'sd24251;
 
 // the last frame's length less the standard 625 or 525 lines (a frame of the
 // current mode is within 20000 clocks of it), kept to +-2047: at most 4 clocks a line
@@ -216,6 +247,13 @@ reg  signed [12:0] err = 0;
 wire signed [13:0] pred  = bp_ok ? b_prev : 14'sd0;
 wire signed [15:0] want  = pred + (err >>> 1);
 wire signed [13:0] d_n   = sat12(want);
+// exact: the rate (a clock of distance is 8 of rate, a 50th of a clock a
+// frame; the most, 2046 clocks, keeps it within +-65535)
+wire signed [13:0] e_sum = $signed({err[12], err}) + $signed({err_l[12], err_l});
+wire signed [16:0] r_lim = rate0 + $signed({e_sum, 3'd0});
+wire [10:0] H_MID = m480 ? 11'd429 : 11'd432;        // half a line
+assign ps_rate = rate;
+assign ex_lock = exa & xlk;
 
 always @(posedge clk_pix) begin
 	sync_s <= {sync_s[1:0], sync_t};
@@ -227,8 +265,8 @@ always @(posedge clk_pix) begin
 		h <= 0;
 		xn <= c480 && (mi ? (&v[2:0]) : (&v[3:0]));
 		v <= (v >= V_TOT - 1'd1) ? 10'd0 : v + 1'd1;
-		if (std && rl_pend) begin v <= LOCKV + 1'd1; rl_pend <= 0; end
-		extra <= std ? {fsum[13], fsum[13:10]} : (mi | c480) ? mi_adj : 5'sd0;
+		if (std && rl_pend && !exa) begin v <= LOCKV + 1'd1; rl_pend <= 0; end
+		extra <= exa ? 5'sd0 : std ? {fsum[13], fsum[13:10]} : (mi | c480) ? mi_adj : 5'sd0;
 		mi_adj <= 0;
 		frac  <= fsum[9:0];
 	end
@@ -243,17 +281,24 @@ always @(posedge clk_pix) begin
 	if (wait_ref && cnt[10]) begin
 		// more than a line late: re-align
 		wait_ref <= 0;
-		rl_pend  <= std;
+		rl_pend  <= std & ~exa;
 		delta    <= pred;
+		xlk      <= 0;
 	end
-	if (upd) delta <= d_n;
+	if (upd) begin
+		delta <= d_n;
+		err_l <= err;
+		xgo   <= 1;
+		if (exa && xlk && xgo) begin rate <= r_lim; ps_tgl <= ~ps_tgl; end
+	end
+	if (!exa || xr[1]) xlk <= 0;
 
 	if (frame_t) begin
 		fp        <= 0;
 		// the field after this one is like the one that just ended: a short one is the lower field
 		half      <= mi && !long_last;
 		// 576p / 480p: after a long (upper) field comes a short (lower) one, drawn a line lower
-		bot       <= std && long_last;
+		bot       <= std && long_last && (mx != 2'd2);    // exact, long frames only: all alike
 		lines_out <= lines_frame;           // quasi-static, settled for a frame
 		b_last <= b_now; bl_ok <= frame_ok;
 		b_prev <= b_last; bp_ok <= bl_ok;
@@ -271,6 +316,17 @@ always @(posedge clk_pix) begin
 			end
 		end
 		else if (!frame_ok) delta <= 0;     // a frame of another length: run on at the standard length
+		else if (exa && !xlk) begin
+			// exact: set the output to this frame, once.  An interlaced screen's
+			// frames start half a line either side of the reference point: after
+			// a long field the Amiga is the later one.
+			xlk   <= 1;
+			rate  <= rate0;
+			ps_tgl <= ~ps_tgl;
+			xgo   <= 0;
+			v     <= (mx == 2'd1 && !long_last) ? LOCKV - 1'd1 : LOCKV;
+			h     <= (mx == 2'd1) ? LOCKH + 11'd1 + H_MID : LOCKH + 11'd1;
+		end
 		else if (refpt) begin err <= 0; upd <= 1; end                                // on the dot
 		else if (!cnt[10]) begin err <= $signed({2'b00, cnt}); upd <= 1; end       // the output is ahead
 		else begin wait_ref <= 1; cnt <= 0; end                                  // late, or far off
@@ -331,11 +387,16 @@ end
 reg [16:0] acc = 0;
 wire [16:0] a_step = mpt ? 17'd48 : m480 ? 17'd128 : 17'd2;
 wire [16:0] a_mod  = mpt ? (mns ? 17'd28625 : 17'd28375) : m480 ? (mns ? 17'd72135 : 17'd71505) : 17'd1125;   // 480p: clk_sys x 0.945 / 48 kHz
-reg        audio_ce = 0;
+// Exact timing: the pixel clock is a little off the figures above, and in
+// step with the Amiga, so each Amiga sample is sent as it arrives (hdmi_tx
+// measures the clocks per sample for the receiver).
+reg        audio_ce = 0, smp_new = 0;
 always @(posedge clk_pix) begin
 	audio_ce <= 0;
-	if (acc + a_step >= a_mod) begin acc <= acc + a_step - a_mod; audio_ce <= 1; end
+	smp_new  <= smp_s[2] ^ smp_s[1];
+	if (acc + a_step >= a_mod) begin acc <= acc + a_step - a_mod; audio_ce <= ~exa; end
 	else acc <= acc + a_step;
+	if (exa && smp_new) audio_ce <= 1;
 end
 
 // ------------------------------------------------------------------ TMDS

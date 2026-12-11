@@ -92,6 +92,9 @@ assign flash_cs_n_o = 1'b1;
 wire clk_sys, clk_114, clk_ph, clk_pix, clk_pix5, locked, locked_hdmi;
 
 wire pix_ntsc, pix_pt, pix_lace, hdmi_hold;
+wire  [1:0] pix_ex;
+wire [16:0] ps_rate;
+wire        ps_tgl, ex_lock;
 wire [31:0] hdmi_dbg, hdmi_dbg_f;   // what HDMI has seen, for the menu (hdmi_mode)
 wire        hdmi_dbg_clr;
 wire [10:0] hdmi_dbg_hlen;
@@ -121,6 +124,9 @@ clocks clocks
 	.clk_ph  (clk_ph),
 	.pix_ntsc(pix_ntsc),
 	.pix_pt  (pix_pt),
+	.pix_ex  (pix_ex),
+	.ps_rate (ps_rate),
+	.ps_tgl  (ps_tgl),
 	.clk_pix (clk_pix),
 	.clk_pix5(clk_pix5),
 	.locked_hdmi(locked_hdmi),
@@ -274,6 +280,9 @@ hdmi_mode hdmi_mode
 	.de     (hdmi_de),
 	.bypass (hdmi_bypass),
 	.lace_en(video_cfg[11] & ~video_cfg[10]),   // menu: HDMI timing interlaced
+	.ex_en  (video_cfg[14] & ~video_cfg[11] & ~video_cfg[10]),   // menu: HDMI timing exact
+	.sys_ntsc(sys_ntsc),
+	.ex     (pix_ex),
 	.lace   (pix_lace),
 	.ntsc   (pix_ntsc),
 	.pt     (pix_pt),
@@ -300,7 +309,9 @@ always @(posedge clk_sys) begin
 	else if (((ns_d ^ sys_ntsc) || (lk_s[1] & ~lk_s[0])) && ~&dbg_rs) dbg_rs <= dbg_rs + 1'd1;
 end
 assign hdmi_dbg[23:16] = {1'b0, dbg_rs};
-assign hdmi_dbg_f = {sys_ntsc, hdmi_dbg_lines, hdmi_dbg_width, 10'd0};
+reg  [1:0] xl_s = 0;
+always @(posedge clk_sys) xl_s <= {xl_s[0], ex_lock};
+assign hdmi_dbg_f = {sys_ntsc, hdmi_dbg_lines, hdmi_dbg_width, 7'd0, xl_s[1], pix_ex};   // [2] exact timing in step, [1:0] its kind
 assign hdmi_dbg[15:0] = {pix_pt, pix_ntsc, hdmi_bypass, hdmi_hold, pix_lace, hdmi_dbg_hlen};
 
 hdmi_576p hdmi
@@ -316,6 +327,10 @@ hdmi_576p hdmi
 	.nomute  (video_cfg[12]),      // config file: hdmimute=0
 	.avi_std (video_cfg[13]),      // config file: hdmiinfo=1
 	.classic (video_cfg[10]),      // menu: HDMI timing Classic (0.12.56 and before)
+	.ex      (pix_ex),
+	.ps_rate (ps_rate),
+	.ps_tgl  (ps_tgl),
+	.ex_lock (ex_lock),
 	.fit     (video_cfg[2]),
 	.crop    (video_cfg[8:3]),
 	.clk_pix (clk_pix),

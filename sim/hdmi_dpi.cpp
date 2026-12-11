@@ -5,6 +5,11 @@ extern "C" void hdmi_tick(int q0, int q1, int q2, int rgb, int de, int vs)
 {
 	hdmi.tick(q0, q1, q2, (uint32_t)rgb & 0xFFFFFF, de, vs);
 }
+// checks start here (after a change of mode at the start of a test)
+extern "C" void hdmi_mark()
+{
+	hdmi.bad_structure = 0; hdmi.bad_ecc = 0; hdmi.video_mismatch = 0; hdmi.left.clear();
+}
 extern "C" int hdmi_report(int lo_cts, int hi_cts)
 {
 	int n = (int)hdmi.left.size(), bad = 0;

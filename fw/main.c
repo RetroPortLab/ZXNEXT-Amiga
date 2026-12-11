@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.77"
+#define VERSION "NEXTAmiga 0.12.78"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -100,10 +100,11 @@ static const char *const mix_names[] = { "off", "25%", "50%", "mono" };
 static uint8_t scanlines;            // 0 off, 1 25 %, 2 50 %, 3 75 %
 static uint8_t hdmifit;              // squeeze all 754 Amiga pixels into the 720 of HDMI
 static uint8_t hdmitiming = 2;       // HDMI timing: 0 progressive (576p / 480p), 1 interlaced (576i / 480i
-                                     // for interlaced screens), 2 classic (0.12.61 and before)
+                                     // for interlaced screens), 2 classic (0.12.61 and before),
+                                     // 3 exact (the HDMI clock kept in step with the Amiga)
 static uint8_t hdmimute;             // config file only: 1 = 0.3 s with no HDMI signal after a restart, then 2 s of silence
 static uint8_t hdmiinfo;             // config file only: 1 = the picture described as the Next's own core does
-static const char *hdmitiming_names[] = { "progressive", "interlaced", "classic" };
+static const char *hdmitiming_names[] = { "progressive", "interlaced", "classic", "exact" };
 static uint8_t hpos = 17;            // HDMI crop start, 0..34 (17 = centred)
 static uint8_t statusbar;            // the bring-up boxes at the top left
 static uint8_t joyswap;              // Next left port -> Amiga port 1 instead of 2
@@ -238,7 +239,7 @@ static void cfg_load(char *df0, char *df1)
 			else if (!strcmp(l, "joyswap")) joyswap = v[0] == '1';
 			else if (!strcmp(l, "scanlines")) scanlines = atoi_(v) & 3;
 			else if (!strcmp(l, "hdmifit")) hdmifit = v[0] == '1';
-			else if (!strcmp(l, "hdmitiming")) { hdmitiming = atoi_(v); if (hdmitiming > 2) hdmitiming = 0; }
+			else if (!strcmp(l, "hdmitiming")) { hdmitiming = atoi_(v); if (hdmitiming > 3) hdmitiming = 0; }
 			else if (!strcmp(l, "hdmimute")) hdmimute = v[0] != '0';
 			else if (!strcmp(l, "hdmiinfo")) hdmiinfo = v[0] == '1';
 			else if (!strcmp(l, "hdmiclassic") && v[0] == '1') hdmitiming = 2;   // 0.12.62 to 0.12.64
@@ -394,7 +395,7 @@ static int find_kickstart(void)
 
 static void set_video(void)
 {
-	VIDEO = scanlines | (hdmifit << 2) | (hpos << 3) | (statusbar << 9) | ((hdmitiming == 2) << 10) | ((hdmitiming == 1) << 11) | (!hdmimute << 12) | (hdmiinfo << 13);
+	VIDEO = scanlines | (hdmifit << 2) | (hpos << 3) | (statusbar << 9) | ((hdmitiming == 2) << 10) | ((hdmitiming == 1) << 11) | (!hdmimute << 12) | (hdmiinfo << 13) | ((hdmitiming == 3) << 14);
 }
 
 // The Next's own video setting, as NextZXOS keeps it: scandoubler=0 is
@@ -1060,6 +1061,8 @@ static void draw_menu(void)
 			else snprintf_(a, sizeof(a), "%s%s", st & 0x4000 ? "480" : "576", st & 0x800 ? "i" : "p");
 			if (st & 0x2000) strlcat_(a, " (passing)", sizeof(a));
 			if (st & 0x1000) strlcat_(a, " (changing)", sizeof(a));
+			// exact timing: in step, finding its place, or a screen it does not cover
+			if (hdmitiming == 3 && !(st & 0x8000)) strlcat_(a, !(fr & 3) ? ", not exact" : fr & 4 ? ", exact" : ", seeking", sizeof(a));
 			osd_item(9, IC_VIDEO, "  Now", a, 0, 0);
 			snprintf_(a, sizeof(a), "%u clocks", (unsigned)(st & 0x7FF));
 			osd_item(10, IC_VIDEO, "  Line", a, 0, 0);
@@ -1298,7 +1301,7 @@ static void menu_key(int k)
 			case VI_SCAN:  scanlines = (scanlines + d) & 3; break;
 			case VI_FIT:   hdmifit ^= 1; break;
 			case VI_HPOS:  if (!hdmifit) { int p = (k == MK_ENTER) ? 17 : hpos + d; if (p >= 0 && p <= 34) hpos = p; } break;
-			case VI_HTIM:  hdmitiming = (hdmitiming + (d < 0 ? 2 : 1)) % 3; break;
+			case VI_HTIM:  hdmitiming = (hdmitiming + (d < 0 ? 3 : 1)) & 3; break;
 			case VI_VGA:   vga_mode = (vga_mode + (d < 0 ? 2 : 1)) % 3; break;
 			case VI_BOXES: statusbar ^= 1; break;
 			case VI_HDMI:  if (k == MK_ENTER) { CD_SPEED = cd_speed_val() | (1u << 15); cd_speed_reg(); } break;

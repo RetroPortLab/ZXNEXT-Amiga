@@ -15,17 +15,52 @@ module OBUFDS #(parameter IOSTANDARD = "") (input I, output O, output OB);
 	assign O = I; assign OB = ~I;
 endmodule
 
+// a clock pair from a clock generator with fine phase shift: each step moves
+// both clocks a 56th of a VCO period, later (inc) or earlier
+module ps_pair #(parameter real T5H = 3632.0, parameter real STEP = 26.0)
+	(input psclk, input psen, input psinc, output reg c5 = 0, output reg c1 = 0);
+	real adj = 0.0, d;
+	integer steps = 0;
+	always @(posedge psclk) if (psen) begin adj = adj + (psinc ? STEP : -STEP); steps = steps + (psinc ? 1 : -1); end
+	initial forever begin
+		repeat (5) begin d = T5H + adj; adj = 0.0; #(d) c5 = ~c5; end
+		c1 = ~c1;
+	end
+endmodule
+
 module hdmi_tb;
 
 import "DPI-C" function void hdmi_tick(input int q0, input int q1, input int q2, input int rgb, input int de, input int vs);
 import "DPI-C" function int  hdmi_report(input int lo_cts, input int hi_cts);
+import "DPI-C" function void hdmi_mark();
 
 reg clk_sys = 0, clk_pix_p = 0, clk_x5_p = 0, clk_pix_n = 0, clk_x5_n = 0;
 // the clock muxes of clocks.v, switched by hdmi_mode
 wire ntsc, pt, hold;
 reg  clk_pix_t = 0, clk_x5_t = 0;
+wire [1:0] ex;
+wire [16:0] ps_rate; wire ps_tgl, ex_lock;
+wire [2:0] ps_en; wire ps_inc;
+wire clk_pix_sn, clk_x5_sn, clk_pix_xp, clk_x5_xp, clk_pix_xn, clk_x5_xn;
+`ifdef EXACT
+// the three pairs that exact timing steers (clocks.v), periods in this test's time (34560 for 35242 ps)
+reg clk_114 = 0;
+`ifdef NTSC_CLK
+always #4282.27 clk_114 = ~clk_114;
+ps_pair #(.T5H(3625.202116), .STEP(25.894)) sn (.psclk(clk_114), .psen(ps_en[0]), .psinc(ps_inc), .c5(clk_x5_sn), .c1(clk_pix_sn));
+`else
+always #4320 clk_114 = ~clk_114;
+ps_pair #(.T5H(3657.142857), .STEP(26.125)) sn (.psclk(clk_114), .psen(ps_en[0]), .psinc(ps_inc), .c5(clk_x5_sn), .c1(clk_pix_sn));
+`endif
+ps_pair #(.T5H(3637.894737), .STEP(25.985)) xp (.psclk(clk_114), .psen(ps_en[1]), .psinc(ps_inc), .c5(clk_x5_xp), .c1(clk_pix_xp));
+ps_pair #(.T5H(3632.0),      .STEP(25.943)) xn (.psclk(clk_114), .psen(ps_en[2]), .psinc(ps_inc), .c5(clk_x5_xn), .c1(clk_pix_xn));
+ps_step ps_step (.clk(clk_114), .ps_rate(ps_rate), .ps_tgl(ps_tgl), .pix_ex(ex), .pix_ntsc(ntsc), .ps_en(ps_en), .ps_inc(ps_inc));
+wire clk_pix = pt ? clk_pix_t : (ex == 2'd2) ? (ntsc ? clk_pix_xn : clk_pix_xp) : ntsc ? clk_pix_sn : clk_pix_p;
+wire clk_x5  = pt ? clk_x5_t  : (ex == 2'd2) ? (ntsc ? clk_x5_xn  : clk_x5_xp)  : ntsc ? clk_x5_sn  : clk_x5_p;
+`else
 wire clk_pix = pt ? clk_pix_t : ntsc ? clk_pix_n : clk_pix_p;
 wire clk_x5  = pt ? clk_x5_t  : ntsc ? clk_x5_n  : clk_x5_p;
+`endif
 // own-timing pair: clk_sys in frequency (any phase) and five times that
 initial begin
 	#7000;
@@ -64,6 +99,11 @@ localparam SLACK = 2, FSLACK = 40;
 `else
 localparam SLACK = 0, FSLACK = 0;
 `endif
+`ifdef EXACT
+`ifdef SRC_LONG
+`define EXACT_LONG
+`endif
+`endif
 `ifdef SRC_LACE
 `ifdef INTERLACED
 `define LACE_OUT          // an interlaced screen is sent as 576i / 480i
@@ -76,7 +116,11 @@ localparam HT = 1032, VT = 565, HDE = 60, VDE = 30, NX = 880, NY = 512;
 localparam OHT = 1032, OVT = 565, ODE = 512;
 localparam CTS_LO = 28365, CTS_HI = 28385;
 `elsif SRC_NTSC
+`ifdef SRC_LONG
+localparam HT = 908, VT = 526, HDE = 80, VDE = 30, NX = 754, NY = 480;   // long frames only, as Kickstart sets a screen that is not interlaced
+`else
 localparam HT = 908, VT = 524, HDE = 80, VDE = 30, NX = 754, NY = 480;   // Minimig's NTSC lines are 227 colour clocks, as PAL's
+`endif
 `ifdef CLASSIC
 localparam OHT = 858, OVT = 524, ODE = 480;   // 480p at the NTSC pixel clock
 `elsif LACE_OUT
@@ -84,13 +128,19 @@ localparam OHT = 1716, OVT = 262, ODE = 240;  // 480i: fields of 262 and 263 lin
 `else
 localparam OHT = 858, OVT = 525, ODE = 480;   // standard 480p: 525 lines
 `endif
-`ifdef NTSC_CLK
+`ifdef EXACT_LONG
+localparam CTS_LO = 26988, CTS_HI = 27008;    // exact, long frames: 26.9973 MHz
+`elsif NTSC_CLK
 localparam CTS_LO = 27040, CTS_HI = 27061;    // from the NTSC clock: 27.0506 MHz
 `else
 localparam CTS_LO = 26804, CTS_HI = 26825;
 `endif
 `else
+`ifdef SRC_LONG
+localparam HT = 908, VT = 626, HDE = 80, VDE = 30, NX = 754, NY = 566;
+`else
 localparam HT = 908, VT = 624, HDE = 80, VDE = 30, NX = 754, NY = 566;
+`endif
 `ifdef CLASSIC
 localparam OHT = 864, OVT = 624, ODE = 576;
 `elsif LACE_OUT
@@ -98,7 +148,11 @@ localparam OHT = 1728, OVT = 312, ODE = 288;  // 576i: fields of 312 and 313 lin
 `else
 localparam OHT = 864, OVT = 625, ODE = 576;   // standard 576p: 625 lines
 `endif
+`ifdef EXACT_LONG
+localparam CTS_LO = 26947, CTS_HI = 26967;    // exact, long frames: 26.9569 MHz
+`else
 localparam CTS_LO = 26990, CTS_HI = 27010;
+`endif
 `endif
 reg [10:0] hc = 0; reg [9:0] vc = 0;
 reg byp = 0;
@@ -122,6 +176,12 @@ end
 `elsif SRC_JIT
 // lines a clock or two either side of the standard, in turn (AmigaVision's menu)
 wire [10:0] ht = (vc[1:0] == 2'd0) ? HT + JA : (vc[1:0] == 2'd1) ? HT - 3*JA : (vc[1:0] == 2'd2) ? HT - JA : HT + 3*JA; wire [9:0] vt = VT;
+`elsif SRC_XSW
+// long frames only, then an interlaced screen, then long frames again
+wire [10:0] ht = HT; reg [9:0] vt = VT;
+reg xsw_lace = 0;
+initial begin #(64'd300_000_000_000) xsw_lace = 1; #(64'd300_000_000_000) xsw_lace = 0; end
+always @(posedge clk_sys) if (hc >= ht - 1 && vc >= vt - 1) vt <= (xsw_lace && vt == VT) ? VT - 10'd2 : VT;
 `elsif SRC_LACE
 // an interlaced screen: fields one doubled line short and one long, in turn
 `ifdef LJIT
@@ -175,9 +235,21 @@ hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .lace_en(1'
 `else
 hdmi_mode mode (.clk(clk_sys), .vs(vs_in), .de(de_in), .bypass(byp), .lace_en(1'b0), .lace(lace), .ntsc(ntsc), .pt(pt), .hold(hold),
 `endif
+`ifdef EXACT
+	.ex_en(1'b1),
+`else
+	.ex_en(1'b0),
+`endif
+`ifdef NTSC_CLK
+	.sys_ntsc(1'b1),
+`else
+	.sys_ntsc(1'b0),
+`endif
+	.ex(ex),
 	.pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact), .dbg_clr(1'b0));
 
 hdmi_576p dut (
+	.ex(ex), .ps_rate(ps_rate), .ps_tgl(ps_tgl), .ex_lock(ex_lock),
 	.ntsc(ntsc), .pt(pt), .lace(lace), .pt_htot(pt_htot), .pt_vtot(pt_vtot), .pt_hact(pt_hact), .pt_vact(pt_vact),
 	.clk_sys(clk_sys), .rgb_in(rgb_in), .de_in(de_in), .vs_in(vs_in),
 	.pcm_l(saw), .pcm_r(~saw), .pcm_ce(pcm_ce), .dvi_mode(1'b0),
@@ -205,6 +277,10 @@ localparam FCHK = 2;
 localparam FCHK = 2;
 `elsif LACE_OUT
 localparam FCHK = 10;                               // after the change to 576i / 480i
+`elsif SRC_XSW
+localparam FCHK = 44;                               // after the last change
+`elsif EXACT
+localparam FCHK = 14;                               // after the change to exact timing and its lock
 `else
 localparam FCHK = 4;                                // after the first lock
 `endif
@@ -250,7 +326,11 @@ always @(posedge clk_pix) begin
 `elsif SRC_PT
 		if (frames >= FCHK && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
 `else
+`ifdef EXACT
+		if (frames >= FCHK && hcnt != OHT) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+`else
 		if (frames >= FCHK && (hcnt < OHT - 4 || hcnt > OHT + 4)) begin errs = errs + 1; if (errs < 10) $display("line length %0d", hcnt); end
+`endif
 		if (frames >= FCHK) begin if (hcnt < min_hl) min_hl = hcnt; if (hcnt > max_hl) max_hl = hcnt; end
 `endif
 		hcnt <= 1; lcnt <= lcnt + 1;
@@ -294,6 +374,24 @@ always @(posedge clk_pix) begin
 	end
 end
 
+`ifdef EXACT
+reg marked = 0;
+always @(posedge clk_pix) if (frames == FCHK - 2 && !marked) begin marked <= 1; hdmi_mark(); end
+// the loop's view once in step: distance from the reference point, frame length less the standard
+integer e_min = 9999, e_max = -9999, b_min = 9999, b_max = -9999, n_lock = 0;
+reg xl_d = 0;
+always @(posedge clk_pix) begin
+	xl_d <= dut.xlk;
+	if (dut.xlk && !xl_d) n_lock = n_lock + 1;
+	if (frames >= FCHK && dut.upd) begin
+		if ($signed(dut.err) < e_min) e_min = $signed(dut.err);
+		if ($signed(dut.err) > e_max) e_max = $signed(dut.err);
+		if ($signed(dut.b_last) < b_min) b_min = $signed(dut.b_last);
+		if ($signed(dut.b_last) > b_max) b_max = $signed(dut.b_last);
+	end
+end
+`endif
+
 // video guard bands: exactly two guard clocks right before every active line,
 // and none anywhere else
 integer g_run = 0, g_err = 0, g_ok = 0;
@@ -318,7 +416,11 @@ reg [9:0] w0 = 0, w1 = 0, w2 = 0, w3 = 0;
 always @(posedge clk_x5 or negedge clk_x5) begin
 	#1;  // after the ODDR output settles
 	w0 = {tp[0], w0[9:1]}; w1 = {tp[1], w1[9:1]}; w2 = {tp[2], w2[9:1]}; w3 = {tp[3], w3[9:1]};
+`ifdef EXACT
+	if (frames >= FCHK && w3 == 10'b0000011111) begin
+`else
 	if (frames >= 1 && w3 == 10'b0000011111) begin
+`endif
 		bounds = bounds + 1;
 		for (d = 0; d < 4; d = d + 1) if (w0 == e0[d] && w1 == e1[d] && w2 == e2[d]) hit[d] = hit[d] + 1;
 	end
@@ -400,8 +502,21 @@ initial begin
 	#(64'd400_000_000_000);
 	$display("fields with the vertical sync at the line start %0d, half a line on %0d", vs_line, vs_half);
 	if (vs_line < 3 || vs_half < 3) errs = errs + 1;
+`elsif SRC_XSW
+	#(64'd1200_000_000_000);
+`elsif EXACT
+	#(64'd800_000_000_000);
 `else
 	#(64'd250_000_000_000);
+`endif
+`ifdef EXACT
+	$display("exact: kind %0d  in step %0d  rate %0d  phase steps %0d / %0d / %0d  distance %0d..%0d clocks  frame %0d..%0d over standard  locks %0d",
+		ex, ex_lock, $signed(dut.rate), sn.steps, xp.steps, xn.steps, e_min, e_max, b_min, b_max, n_lock);
+`ifdef SRC_XSW
+	if (!ex_lock || n_lock != 3 || ex != 2'd2) errs = errs + 1;
+`else
+	if (!ex_lock || n_lock != 1) errs = errs + 1;
+`endif
 `endif
 	$display("frames %0d  boundaries %0d  pixels ok %0d  serial words ok %0d bad %0d  errors %0d  lines %0d..%0d clocks", frames, bounds, pix_ok, ser_ok, ser_bad, errs, min_hl, max_hl);
 	ok = hdmi_report(CTS_LO, CTS_HI);

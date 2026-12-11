@@ -43,12 +43,15 @@ set_false_path -to   [get_ports {accel_io*}]
 # buffer and toggle synchronisers, so the two domains are asynchronous.
 set_clock_groups -asynchronous \
   -group [get_clocks -of_objects [get_pins {clocks/mmcm/CLKOUT* clocks/mmcmn/CLKOUT*}]] \
-  -group [get_clocks -of_objects [get_pins {clocks/pll/CLKOUT* clocks/plln/CLKOUT* clocks/pllp/CLKOUT*}]]
+  -group [get_clocks -of_objects [get_pins {clocks/pll/CLKOUT* clocks/plln/CLKOUT* clocks/pllp/CLKOUT* clocks/plxp/CLKOUT* clocks/plxn/CLKOUT*}]]
 set_clock_groups -physically_exclusive \
   -group [get_clocks -of_objects [get_pins clocks/pll/CLKOUT*]] \
   -group [get_clocks -of_objects [get_pins clocks/plln/CLKOUT*]] \
-  -group [get_clocks -of_objects [get_pins clocks/pllp/CLKOUT*]]
-set_false_path -to [get_pins {clocks/bp0/S clocks/bp1/S clocks/bq0/S clocks/bq1/S}]
+  -group [get_clocks -of_objects [get_pins clocks/pllp/CLKOUT*]] \
+  -group [get_clocks -of_objects [get_pins clocks/plxp/CLKOUT*]] \
+  -group [get_clocks -of_objects [get_pins clocks/plxn/CLKOUT*]]
+# plxp and plxn: the two pairs of the exact HDMI timing (long frames, PAL and NTSC)
+set_false_path -to [get_pins {clocks/bp0/S clocks/bp1/S clocks/be0/S clocks/be1/S clocks/bf0/S clocks/bf1/S clocks/bq0/S clocks/bq1/S}]
 
 # The Amiga's clocks come from one of two MMCMs, PAL (28.375 MHz) or NTSC
 # (28.625 MHz), through clock muxes: never both at once, and so are the HDMI

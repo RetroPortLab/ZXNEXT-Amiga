@@ -8,11 +8,18 @@ There are two cores; install both, side by side.
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.77; a release zip may be a version or two behind it).
+(the source here is 0.12.78; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.78:** A fourth **HDMI timing** choice, **exact** (experimental). It sends every
+frame and every line at exactly the standard length, by keeping the HDMI clock in step with the
+Amiga. It is for screens that reject the other three. It covers normal and interlaced screens, PAL
+and NTSC (NTSC needs **NTSC clock** set to NTSC); anything else is sent as *progressive* sends it.
+The picture blinks when a program turns interlace on or off. The **Now** line on the Video page
+says *exact* when it is in step.
 
 **New in 0.12.77:** A guide for showing AmigaVision on a screen that stays blank (see
 "AmigaVision on a difficult screen" under Troubleshooting). The menu computer now does its
@@ -601,7 +608,7 @@ to *interlaced*: then they are sent as 576i or 480i). The KS3 has no memory free
 | Scanlines | off, light (25%), medium (50%), dark (75%) | On HDMI and 31 kHz VGA; the menu itself is never dimmed |
 | HDMI width | 720 px, sharp; fit all 754 px | Sharp shows 720 of the Amiga's 754 pixels 1:1. Fit squeezes in the whole width, but fine hires detail can lose a column here and there |
 | HDMI position | -17 to +17 | Sharp mode only: moves which 720 pixels you see. Enter re-centres |
-| HDMI timing | progressive, interlaced, classic | **progressive** sends 576p or 480p in the standard timing. **interlaced** sends interlaced screens as 576i or 480i: sharpest on a TV, but many PC monitors show nothing. **classic** (the default) is the timing of 0.12.61 and before, which has shown a picture on every screen tried (`hdmitiming=0`, `1` or `2` in the config file) |
+| HDMI timing | progressive, interlaced, classic, exact | **progressive** sends 576p or 480p in the standard timing. **interlaced** sends interlaced screens as 576i or 480i: sharpest on a TV, but many PC monitors show nothing. **classic** (the default) is the timing of 0.12.61 and before, which has shown a picture on every screen tried **exact** (experimental) sends every frame and line at exactly the standard length, with the HDMI clock kept in step with the Amiga; the picture blinks when interlace goes on or off (`hdmitiming=0`, `1`, `2` or `3` in the config file) |
 | VGA | as Next; 31 kHz; 15 kHz RGB | **as Next** (the default) follows the Next's own setting in `/machines/next/config.ini`: `scandoubler=0` (RGB) gives 15 kHz RGB for a SCART TV or arcade monitor (composite sync on the VGA HSYNC pin), otherwise 31 kHz VGA. A choice made here is not saved, so each launch follows the Next again. In 15 kHz RGB mode the menu shows on the SCART screen; HDMI shows the picture without it |
 | Status boxes | on, off | The coloured boxes at the top left (see Troubleshooting) |
 
@@ -715,7 +722,8 @@ AmigaVision's menu is an NTSC interlaced screen (640 x 400), the hardest kind fo
 TV or monitor. If Workbench shows but the menu is blank, or the picture drops out when the
 menu appears, try these in order:
 
-1. **HDMI timing: classic** on the core's Video page (the default on a new install).
+1. **HDMI timing: classic** on the core's Video page (the default on a new install). If the
+   screen still shows nothing, try **exact**.
 2. **Use AmigaVision's medium menu.** In the AmigaVision menu choose **Options**, then
    **Launcher Res**, then **medium**. That menu is not interlaced (640 x 200), the same
    kind of screen as Workbench, and AmigaVision remembers the choice. If you can't see the

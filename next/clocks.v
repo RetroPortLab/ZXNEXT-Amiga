@@ -8,6 +8,18 @@
 // HDMI pixel clocks come from three PLLs (PAL from 50 MHz; NTSC and the
 // Amiga's own timing from clk_sys).
 //
+// Exact HDMI timing (HDMI timing: exact) keeps the pixel clock in step with
+// the Amiga's frame, so that every frame and every line has the standard
+// length.  No setting of a clock generator gives those clocks exactly, so
+// the nearest is used and its fine phase shift is stepped all the time
+// (ps_rate, from hdmi_576p: each step moves the clock a 56th of a VCO period,
+// and steps at a steady rate are a small change of frequency):
+//   an interlaced NTSC screen   the NTSC pair below, 70 ppm slower
+//   PAL, long frames only       clk_sys x 0.95 (plxp), 23 ppm faster
+//   NTSC, long frames only      27 MHz from 50 MHz (plxn), 100 ppm slower
+//   an interlaced PAL screen    the PAL pair as it is (exact)
+// All the clocks come from the one 50 MHz oscillator, so these rates are fixed.
+//
 // 28.375 MHz is 6 ppm away from the real PAL 28.37516 MHz.
 //
 // NTSC: a second MMCM gives the same three clocks from 28.625 MHz (VCO
@@ -31,6 +43,9 @@ module clocks
 	input  sys_ntsc,     // clk_sys, clk_114, clk_ph: 0 from 28.375 MHz, 1 from 28.625 MHz (NTSC)
 	input  pix_ntsc,     // HDMI clocks: 0 PAL pair, 1 NTSC pair (from hdmi_mode, HDMI in reset)
 	input  pix_pt,       // HDMI clocks: 1 the own-timing pair, whatever pix_ntsc says
+	input  [1:0] pix_ex, // HDMI clocks, exact timing (hdmi_mode): 2 the long-frame pair of pix_ntsc
+	input  [16:0] ps_rate,   // exact timing: phase steps, signed (+ slower), 65536 = one every 16 clk_114
+	input         ps_tgl,    // changes when ps_rate has a new value (clk_pix)
 	output clk_pix,      // HDMI pixel clock: 27 MHz (720x576p), 26.989 MHz (720x480p; 26.754 from the PAL clock) or clk_sys
 	output clk_pix5,     // HDMI serialiser clock, 5 x clk_pix
 	output locked,
@@ -159,6 +174,11 @@ PLLE2_BASE #(
 );
 BUFG bpfb (.I(pfb), .O(pfb_buf));
 
+// ---- exact timing: the phase stepper (ps_step is in hdmi_mode.v)
+wire [2:0] ps_en;
+wire       ps_inc;
+ps_step ps_step (.clk(clk_114), .ps_rate(ps_rate), .ps_tgl(ps_tgl), .pix_ex(pix_ex), .pix_ntsc(pix_ntsc), .ps_en(ps_en), .ps_inc(ps_inc));
+
 // HDMI for NTSC screens: clk_sys x 23.625 = 670.4 MHz VCO, / 25 = 26.814 MHz,
 // / 5 = 134.07 MHz (from the NTSC clock: 676.3 MHz, 27.0506 / 135.25 MHz).
 // Minimig's NTSC lines are 227 colour clocks like PAL's (1816 clk_sys, 908
@@ -167,7 +187,7 @@ BUFG bpfb (.I(pfb), .O(pfb_buf));
 // lines of 576p.  A fractional multiplier needs an MMCM (52/55 on a PLL was
 // 0.06% off: 0.95 of a clock every Amiga line).
 wire nfb, n0, n1, locked_pal, locked_ntsc, locked_pt;
-MMCME2_BASE #(
+MMCME2_ADV #(
 	.BANDWIDTH        ("OPTIMIZED"),
 	.CLKIN1_PERIOD    (35.242),
 	.DIVCLK_DIVIDE    (1),
@@ -175,9 +195,13 @@ MMCME2_BASE #(
 	.CLKFBOUT_PHASE   (0.0),
 	.CLKOUT0_DIVIDE_F (5.0),
 	.CLKOUT1_DIVIDE   (25),
+	.CLKOUT0_USE_FINE_PS ("TRUE"),
+	.CLKOUT1_USE_FINE_PS ("TRUE"),
 	.STARTUP_WAIT     ("FALSE")
 ) plln (
 	.CLKIN1   (clk_sys),
+	.CLKIN2   (1'b0),
+	.CLKINSEL (1'b1),
 	.CLKFBIN  (nfb),
 	.CLKFBOUT (nfb),
 	.CLKFBOUTB(),
@@ -193,9 +217,128 @@ MMCME2_BASE #(
 	.CLKOUT5  (),
 	.CLKOUT6  (),
 	.LOCKED   (locked_ntsc),
+	.PSCLK    (clk_114),
+	.PSEN     (ps_en[0]),
+	.PSINCDEC (ps_inc),
+	.PSDONE   (),
+	.DADDR    (7'd0),
+	.DCLK     (1'b0),
+	.DEN      (1'b0),
+	.DI       (16'd0),
+	.DWE      (1'b0),
+	.DO       (),
+	.DRDY     (),
 	.PWRDWN   (1'b0),
 	.RST      (rst_follow)
 );
+
+// ---- exact timing: the two long-frame pairs
+`ifndef NO_EXACT_PAL
+// PAL, long frames only (626 doubled lines to a frame): clk_sys x 23.75 =
+// 673.9 MHz VCO, / 25 = 26.95625 MHz, / 5 = 134.78 MHz (23 ppm under
+// 27 MHz x 625 / 626)
+wire xpfb, xp0, xp1, locked_xp;
+MMCME2_ADV #(
+	.BANDWIDTH        ("OPTIMIZED"),
+	.CLKIN1_PERIOD    (35.242),
+	.DIVCLK_DIVIDE    (1),
+	.CLKFBOUT_MULT_F  (23.75),
+	.CLKFBOUT_PHASE   (0.0),
+	.CLKOUT0_DIVIDE_F (5.0),
+	.CLKOUT1_DIVIDE   (25),
+	.CLKOUT0_USE_FINE_PS ("TRUE"),
+	.CLKOUT1_USE_FINE_PS ("TRUE"),
+	.STARTUP_WAIT     ("FALSE")
+) plxp (
+	.CLKIN1   (clk_sys),
+	.CLKIN2   (1'b0),
+	.CLKINSEL (1'b1),
+	.CLKFBIN  (xpfb),
+	.CLKFBOUT (xpfb),
+	.CLKFBOUTB(),
+	.CLKOUT0  (xp0),
+	.CLKOUT0B (),
+	.CLKOUT1  (xp1),
+	.CLKOUT1B (),
+	.CLKOUT2  (),
+	.CLKOUT2B (),
+	.CLKOUT3  (),
+	.CLKOUT3B (),
+	.CLKOUT4  (),
+	.CLKOUT5  (),
+	.CLKOUT6  (),
+	.LOCKED   (locked_xp),
+	.PSCLK    (clk_114),
+	.PSEN     (ps_en[1]),
+	.PSINCDEC (ps_inc),
+	.PSDONE   (),
+	.DADDR    (7'd0),
+	.DCLK     (1'b0),
+	.DEN      (1'b0),
+	.DI       (16'd0),
+	.DWE      (1'b0),
+	.DO       (),
+	.DRDY     (),
+	.PWRDWN   (1'b0),
+	.RST      (rst_follow)
+);
+`else
+wire xp0 = 1'b0, xp1 = 1'b0, locked_xp = 1'b1;
+`endif
+
+`ifndef NO_EXACT_NTSC
+// NTSC, long frames only (526 doubled lines), with the NTSC clock: 50 MHz x
+// 13.5 = 675 MHz VCO, / 25 = 27 MHz, / 5 = 135 MHz (100 ppm over 28.625 MHz
+// x 858 / 908 x 525 / 526)
+wire xnfb, xn0, xn1, locked_xn;
+MMCME2_ADV #(
+	.BANDWIDTH        ("OPTIMIZED"),
+	.CLKIN1_PERIOD    (20.0),
+	.DIVCLK_DIVIDE    (1),
+	.CLKFBOUT_MULT_F  (13.5),
+	.CLKFBOUT_PHASE   (0.0),
+	.CLKOUT0_DIVIDE_F (5.0),
+	.CLKOUT1_DIVIDE   (25),
+	.CLKOUT0_USE_FINE_PS ("TRUE"),
+	.CLKOUT1_USE_FINE_PS ("TRUE"),
+	.STARTUP_WAIT     ("FALSE")
+) plxn (
+	.CLKIN1   (clk_50b),
+	.CLKIN2   (1'b0),
+	.CLKINSEL (1'b1),
+	.CLKFBIN  (xnfb),
+	.CLKFBOUT (xnfb),
+	.CLKFBOUTB(),
+	.CLKOUT0  (xn0),
+	.CLKOUT0B (),
+	.CLKOUT1  (xn1),
+	.CLKOUT1B (),
+	.CLKOUT2  (),
+	.CLKOUT2B (),
+	.CLKOUT3  (),
+	.CLKOUT3B (),
+	.CLKOUT4  (),
+	.CLKOUT5  (),
+	.CLKOUT6  (),
+	.LOCKED   (locked_xn),
+	.PSCLK    (clk_114),
+	.PSEN     (ps_en[2]),
+	.PSINCDEC (ps_inc),
+	.PSDONE   (),
+	.DADDR    (7'd0),
+	.DCLK     (1'b0),
+	.DEN      (1'b0),
+	.DI       (16'd0),
+	.DWE      (1'b0),
+	.DO       (),
+	.DRDY     (),
+	.PWRDWN   (1'b0),
+	.RST      (1'b0)
+);
+`else
+wire xn0 = 1'b0, xn1 = 1'b0, locked_xn = 1'b1;
+`endif
+
 // HDMI with the Amiga's own timing (27-31 kHz screen modes): a pixel clock
 // equal to clk_sys in frequency, from its own PLL so that it is one more
 // clock of the HDMI kind.  clk_sys x 30 = 851.25 MHz VCO, / 30 = 28.375 MHz,
@@ -223,14 +366,20 @@ PLLE2_BASE #(
 	.PWRDWN  (1'b0),
 	.RST     (rst_follow)
 );
-assign locked_hdmi = locked_pal & locked_ntsc & locked_pt;
+assign locked_hdmi = locked_pal & locked_ntsc & locked_pt & locked_xp & locked_xn;
 
-// glitch-free switches between the three pairs: PAL or NTSC, then that or
-// the own-timing pair
-wire x0, x1;
-BUFGMUX_CTRL bp0 (.I0(p0), .I1(n0), .S(pix_ntsc), .O(x0));
-BUFGMUX_CTRL bp1 (.I0(p1), .I1(n1), .S(pix_ntsc), .O(x1));
-BUFGMUX_CTRL bq0 (.I0(x0), .I1(t0), .S(pix_pt),   .O(clk_pix5));
-BUFGMUX_CTRL bq1 (.I0(x1), .I1(t1), .S(pix_pt),   .O(clk_pix));
+// glitch-free switches between the pairs: PAL or NTSC, then that or a
+// long-frame pair of the exact timing, then that or the own-timing pair
+wire x0, x1, y0, y1, z0, z1;
+wire sel_xp = (pix_ex == 2'd2) & ~pix_ntsc;
+wire sel_xn = (pix_ex == 2'd2) &  pix_ntsc;
+BUFGMUX_CTRL bp0 (.I0(p0), .I1(n0),  .S(pix_ntsc), .O(x0));
+BUFGMUX_CTRL bp1 (.I0(p1), .I1(n1),  .S(pix_ntsc), .O(x1));
+BUFGMUX_CTRL be0 (.I0(x0), .I1(xp0), .S(sel_xp),   .O(y0));
+BUFGMUX_CTRL be1 (.I0(x1), .I1(xp1), .S(sel_xp),   .O(y1));
+BUFGMUX_CTRL bf0 (.I0(y0), .I1(xn0), .S(sel_xn),   .O(z0));
+BUFGMUX_CTRL bf1 (.I0(y1), .I1(xn1), .S(sel_xn),   .O(z1));
+BUFGMUX_CTRL bq0 (.I0(z0), .I1(t0),  .S(pix_pt),   .O(clk_pix5));
+BUFGMUX_CTRL bq1 (.I0(z1), .I1(t1),  .S(pix_pt),   .O(clk_pix));
 
 endmodule
