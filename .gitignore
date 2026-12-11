@@ -10,3 +10,11 @@ vivado/build_aga/
 fw/build_sim/
 pi/build/
 pi/sdcard/
+fw/lite/
+fw/link_lite.ld
+fw/lite_stubs.c
+fw/muldiv.c
+vivado/amiganext_ks2.xdc
+next/nxhdmi/
+*.bundle
+release/
