@@ -32,7 +32,7 @@
 #define CDDA_FLUSH  REG(0x17)
 #define JOY_MASK    REG(0x19)   // [21:11] right port, [10:0] left port: hidden from the Amiga
 #define JOY_RAW     REG(0x1A)   // same layout, 1 = pressed (Minimig _joy bit order)
-#define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes, [10] HDMI classic timing, [11] HDMI 576i / 480i allowed, [12] no HDMI gap or silence after a restart, [13] HDMI picture described as the Next core does, [14] HDMI exact timing
+#define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes, [10] HDMI classic timing, [11] HDMI 576i / 480i allowed, [12] no HDMI gap or silence after a restart, [13] HDMI picture described as the Next core does, [14] HDMI exact timing, [15] Force PAL (PAL beam timing always)
 #define SPI_BURST   REG(0x18)   // write: receive N bytes (0xFF out); read: next 32-bit word, first byte in [7:0]
 #define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16
 #define CD_SPEED    REG(0x1E)   // write: [1:0] CD32 drive speed, 0 its own, 1 x2, 2 x4, 3 no waiting; [6:4] 68020 cache test (no chip RAM, no recent words, no look-ahead), taken at the Amiga's reset; [9:8] drive sounds, 0 off, 1 quiet, 2 loud
@@ -53,7 +53,7 @@
 #define CDDA_FLUSH  REG(0x17)
 #define JOY_MASK    REG(0x19)   // [21:11] right port, [10:0] left port: hidden from the Amiga
 #define JOY_RAW     REG(0x1A)   // same layout, 1 = pressed (Minimig _joy bit order)
-#define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes, [10] HDMI classic timing, [11] HDMI 576i / 480i allowed, [12] no HDMI gap or silence after a restart, [13] HDMI picture described as the Next core does, [14] HDMI exact timing
+#define VIDEO       REG(0x1B)   // [1:0] scanlines, [2] HDMI fit, [8:3] HDMI crop start, [9] status boxes, [10] HDMI classic timing, [11] HDMI 576i / 480i allowed, [12] no HDMI gap or silence after a restart, [13] HDMI picture described as the Next core does, [14] HDMI exact timing, [15] Force PAL (PAL beam timing always)
 #define SPI_BURST   REG(0x18)   // write: receive N bytes (0xFF out); read: next 32-bit word, first byte in [7:0]
 #define SPI_CRC     REG(0x1C)   // read: [0] the last burst (data + its 2 CRC bytes) failed CRC16
 

@@ -466,6 +466,7 @@ minimig minimig
 	.fdd_led      (fdd_led),
 	.fdd_step     (fdd_step),
 	.pal_beam     (pal_beam),
+	.force_pal    (video_cfg[15]),      // menu: Force PAL
 	.hdd_led      (),
 	.rtc          (65'd0),
 

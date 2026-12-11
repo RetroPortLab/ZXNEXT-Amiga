@@ -93,6 +93,7 @@ module agnus
 	input         disk_dmas,       // disk dma special request (from Paula)
 	input         bls,             // blitter slowdown
 	input         ntsc,            // chip is NTSC
+	input         force_pal,       // AmigaNext: PAL beam timing always
 	input         a1k,             // enable A1000 OCS features
 	input         ecs,             // enable ECS features
 	input         aga,             // enables AGA features
@@ -452,6 +453,7 @@ agnus_beamcounter  bc1
 	.reset(reset),
 	.cck(cck),
 	.ntsc(ntsc),
+	.force_pal(force_pal),
 	.aga(aga),
 	.ecs(ecs),
 	.a1k(a1k),

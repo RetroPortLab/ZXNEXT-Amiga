@@ -31,6 +31,7 @@ module agnus_beamcounter
 	input	            reset,          // reset
 	input	            cck,            // CCK clock
 	input	            ntsc,           // NTSC mode switch
+	input	            force_pal,      // AmigaNext: PAL beam timing whatever BEAMCON0 asks for
 	input             aga,            
 	input	            ecs,            // ECS enable switch
 	input	            a1k,            // enable A1000 VBL interrupt timing
@@ -162,14 +163,15 @@ always @(posedge clk) begin
 end
 
 //BEAMCON0 register
-reg pal;	// pal mode switch
+reg pal_r;	// pal mode switch
+wire pal = pal_r | force_pal;
 assign pal_out = pal;
 always @(posedge clk) begin
 	if (clk7_en) begin
 		if (reset)
-			pal <= ~ntsc;
+			pal_r <= ~ntsc;
 		else if (reg_address_in[8:1]==BEAMCON0[8:1] && ecs)
-			pal <= data_in[5];
+			pal_r <= data_in[5];
 	end
 end
 

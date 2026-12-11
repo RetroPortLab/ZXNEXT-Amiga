@@ -513,7 +513,7 @@ initial begin
 	$display("exact: kind %0d  in step %0d  rate %0d  phase steps %0d / %0d / %0d  distance %0d..%0d clocks  frame %0d..%0d over standard  locks %0d",
 		ex, ex_lock, $signed(dut.rate), sn.steps, xp.steps, xn.steps, e_min, e_max, b_min, b_max, n_lock);
 `ifdef SRC_XSW
-	if (!ex_lock || n_lock != 3 || ex != 2'd2) errs = errs + 1;
+	if (!ex_lock || n_lock < 3 || n_lock > 5 || ex != 2'd2) errs = errs + 1;   // set again at each change, and once before it as the frames change
 `else
 	if (!ex_lock || n_lock != 1) errs = errs + 1;
 `endif

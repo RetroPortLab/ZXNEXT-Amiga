@@ -8,11 +8,15 @@ There are two cores; install both, side by side.
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.78; a release zip may be a version or two behind it).
+(the source here is 0.12.79; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.79:** **Force PAL** on the System page. When it is on, the Amiga always runs PAL
+frames, even when a program asks for NTSC, so HDMI stays at 720 x 576, 50 Hz and never changes mode.
+NTSC software then runs about a sixth slower, as it did on a PAL Amiga. It is off unless you turn it on.
 
 **New in 0.12.78:** A fourth **HDMI timing** choice, **exact** (experimental). It sends every
 frame and every line at exactly the standard length, by keeping the HDMI clock in step with the
@@ -501,7 +505,7 @@ the selected line, and turns red for a problem (no SD card, no Kickstart).
 | CPU | AGA core: 68000, 68010, 68020, 68020 turbo (turbo: chip RAM data on the fast path, and the cache) |
 | Video | Scanlines, HDMI width and position, HDMI timing, VGA mode, status boxes |
 | Controls and audio | Joystick port swap, HDMI audio, stereo mix (off, 25%, 50%, mono), the pad's buttons (press the button to set it), pad buttons as keys, default buttons |
-| Drives and system | Floppy speed and drives, drive sounds, PAL or NTSC, the NTSC clock, joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart, the CD32's drive speed |
+| Drives and system | Floppy speed and drives, drive sounds, PAL or NTSC, the NTSC clock, Force PAL (always 50 Hz), joysticks or CD32 pads, the 68020's fast chip RAM and Kickstart, the CD32's drive speed |
 | Reset Amiga | With changes waiting this reads **Apply changes and reset**; Esc or the menu button closes the menu and drops them |
 
 To eject a floppy, CD or hard disk, press Delete on its line, or press Enter on it and choose **Eject** at the top of the file list (handy from a joypad). File lists show the folder you are in and a scroll bar, take folders of any size, and jump to the first entry starting with a letter you type. For a CD32 game that asks for another disc, choose the next disc's `.cue` the same way; the game sees the disc being swapped. Settings save themselves.
@@ -732,7 +736,8 @@ menu appears, try these in order:
    start at 56 Hz and will not). PAL is the core's most exact picture. Set **TV standard**
    to PAL on the core's Video page, and in AmigaVision's Options set the video mode to
    **Force PAL** so games stay in PAL too. NTSC games then run a little slow, as they did
-   on a PAL Amiga.
+   on a PAL Amiga. Or turn on **Force PAL** on the core's System page: the core then stays in
+   PAL whatever a program asks for.
 
 If no screen shows at all, hold both mouse buttons while the Amiga starts: Kickstart's
 Early Startup screen appears, a plain screen from which you can boot without the
