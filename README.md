@@ -1,18 +1,25 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.75.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.76.
 
 There are two cores; install both, side by side.
 
 ## Download
 
 Get the newest **`NEXTAmiga`** zip from the [Releases page](https://github.com/RetroPortLab/ZXNEXT-Amiga/releases)
-(the source here is 0.12.75; a release zip may be a version or two behind it).
+(the source here is 0.12.76; a release zip may be a version or two behind it).
 It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 `/machines/` on the Next's SD card, add your Kickstarts and disks to `/amiga/`
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
+
+**New in 0.12.76:** The Pi memory now starts the careful way. The core talks to the Pi and listens to
+its answers: it waits for a Pi that is still starting up, logs in if it has to, checks the memory
+program arrived whole, and says which step failed if one does (hold any key to carry on without it).
+It only does this when a Pi is fitted and the machine uses its memory (Bananas, Banana Split, or
+Extra RAM set to 1M fast); otherwise the Pi is left alone. Choosing such a machine in the menu starts
+the Pi memory when you apply it.
 
 **New in 0.12.75:** Four tuned machines on the AGA core's Machine line: **Bananas** (everything at its
 fastest, with the Pi memory: the one for AmigaVision), **Banana Split** (the same machine at normal

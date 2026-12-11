@@ -15,7 +15,7 @@
 #include "pi_prog.h"
 #include "cd32.h"
 
-#define VERSION "NEXTAmiga 0.12.75"
+#define VERSION "NEXTAmiga 0.12.76"
 
 // Drives: 0: and 1: are the first FAT or exFAT partition of SD0 (the card the
 // Next boots from) and SD1; 2: to 4: are SD0's partitions 2 to 4, 5: to 7: SD1's.
@@ -480,23 +480,53 @@ static void apply_config(int reload_kick)
 // pi/piram.c runs on it.  Under NextPi it is typed into the Pi's serial
 // console as base64 and started, before the Amiga starts (the board is
 // only offered by autoconfig if it is running at that moment).
-static void pi_puts(const char *s)
-{
-	while (*s) { while (UART & 1) ; UART = (uint8_t)*s++; }
-}
-
-// the Pi board is 64 MB (Zorro III): its program has that much, the CPU is a 68020
+// the board is 64 MB (Zorro III): its program has that much, the CPU is a 68020
 // and the menu asks for it.  Otherwise it is the 4 MB board (Zorro II), which
 // Kickstart uses after the 1 MB board, not before it.
 static int pi_64m(void) { return (PI_CTRL & 4) && cputype >= 2 && pi64; }
 
-static uint8_t pi_state;                // for the menu: 0 no Pi console found, 1 the program did not start, 2 it started
+// for the menu and the startup screen: 0 no Pi, 1 it failed (pi_why), 2 the
+// program runs, 3 this machine does not use it (the Pi is left alone),
+// 4 a Pi is there but its console did not answer, 5 the user gave up
+static uint8_t pi_state;
+static char    pi_why[36];
+static const char *pi_note_text;        // what is being done now, while it is
+static uint8_t pi_ui;                   // where that goes: 1 the startup screen, 2 the menu's footer
+static uint8_t pc_armed, pc_gave_up;
 
-static void pi_start(void)
+static void draw_footer(const char *text, int warn);
+static void startup_draw(int secs);
+
+// ---- what pi_con.h asks for
+static void pc_feed(int c);
+static int  pc_rx(void) { uint32_t v = PI_RX; return (v & 0x100) ? (int)(v & 0xFF) : -1; }
+static void pc_tx(uint8_t c) { while (UART & 1) { int r = pc_rx(); if (r >= 0) pc_feed(r); } UART = c; }
+static uint32_t pc_ms(void) { return MS_TIMER; }
+// a key gives up, once all keys have been up (Enter is still down when Apply starts this)
+static int pc_abort(void)
+{
+	if (pc_gave_up) return 1;
+	if (!(KEYB_LO | KEYB_HI)) { pc_armed = 1; return 0; }
+	if (pc_armed) pc_gave_up = 1;
+	return pc_gave_up;
+}
+static void pc_note(const char *t)
+{
+	pi_note_text = t;                          // (no printf_ here: the UART is the Pi's console now)
+	if (pi_ui == 1) startup_draw(-1);
+	else if (pi_ui == 2) { draw_footer(t, 0); osd_update(); }
+}
+#include "pi_con.h"
+
+#ifdef SIM
+// simulation: the Pi model has no console; the program is "typed" unanswered
+static void pi_puts(const char *s)
+{
+	while (*s) { while (UART & 1) ; UART = (uint8_t)*s++; }
+}
+static void pi_start_blind(void)
 {
 	pi_ctrl(0);                                // bridge off while the program is (re)started
-	pi_state = 0;
-	if (!(PI_CTRL & 1)) { printf_("pi: no Pi serial console\n"); return; }
 	printf_("pi: starting the memory program through the Pi's console\n");
 	while (UART & 1) ;
 	pi_ctrl(1);                                // from here the UART types into the Pi
@@ -533,6 +563,59 @@ static void pi_start(void)
 	if (!(PI_CTRL & 2)) pi_ctrl(0);
 	pi_state = (PI_CTRL & 2) ? 2 : 1;
 	printf_("pi: memory program %s\n", pi_64m() ? "running: 64 MB" : (PI_CTRL & 2) ? "running: 4 MB" : "did not start");
+}
+#endif
+
+// The Pi memory program, started if this machine uses it (Extra RAM: 1M
+// fast, so Bananas and Banana Split) and a Pi is there; otherwise the Pi is
+// not touched.  It waits for a Pi that is still starting up.
+static void pi_start(void)
+{
+	pi_ctrl(0);                                // bridge off while the program is (re)started
+	pi_state = 0; pi_why[0] = 0; pi_note_text = 0;
+	if (!aga_build) return;
+	if (!pi_use()) { pi_state = 3; return; }
+	if (!(PI_CTRL & 1)) { printf_("pi: no Pi serial console\n"); return; }
+#ifdef SIM
+	pi_start_blind();
+#else
+	pc_armed = pc_gave_up = 0;
+	while (UART & 1) ;
+	pi_ctrl(1);                                // from here the UART types into the Pi
+	if (pc_prepare()) {
+		pc_note("Starting the Pi memory");
+		while (UART & 1) ;
+		pi_ctrl(3);                            // the bridge may arm when the program announces itself
+		pc_puts("chmod 755 $D/anpiram && $D/anpiram\r");
+		while (UART & 1) ;
+		pi_ctrl(2);
+		uint32_t t0 = MS_TIMER;
+		while (!(PI_CTRL & 2) && MS_TIMER - t0 < 3000) ;
+	}
+	if (PI_CTRL & 2) pi_state = 2;
+	else {
+		pi_ctrl(0);
+		pi_state = pc_gave_up ? 5 : pc_seen ? 1 : 4;
+		const char *t = pc_tail; while (*t == ' ') t++;
+		snprintf_(pi_why, sizeof(pi_why), "Pi (%c): %s", pc_step, t);
+	}
+	pi_note_text = 0;
+	printf_("pi: memory program %s\n", pi_64m() ? "running: 64 MB" : (PI_CTRL & 2) ? "running: 4 MB" : pi_why);
+#endif
+}
+
+// before the Amiga restarts with changed settings: the Pi program started if
+// the machine now uses it, stopped if it no longer does
+static void pi_sync(void)
+{
+	if (!aga_build) return;
+	if (pi_use()) { if (!(PI_CTRL & 2)) { pi_ui = 2; pi_start(); pi_ui = 0; } }
+	else if (PI_CTRL & 2) {
+		pi_ctrl(1);
+		pc_tx(3); while (UART & 1) ;           // Ctrl-C: the program ends, the Pi has its processor back
+		pi_ctrl(0);
+		pi_state = 3;
+	}
 }
 
 static void amiga_reset(void)
@@ -618,6 +701,7 @@ static void apply_pending(void)
 	draft_xfer(1);                    // the draft is now what runs
 	pending = 0;
 	cfg_sanitise();
+	pi_sync();
 	set_misc();
 	for (int u = 0; u < 2; u++) if (hdch[u]) ide_open(u, hd_path[u]);
 	if (cd32 && cd_path[0] && !cd_mounted()) set_cd(cd_path);
@@ -937,11 +1021,14 @@ static void draw_menu(void)
 		else if (menu_sel <= MI_HD1) draw_footer(live_cd32 && menu_sel == MI_DF1 ? "Enter choose CD   Del eject" : "Enter choose   Del eject", 0);
 		else if (menu_sel == MI_EXTRAM && aga_build && !pending) {
 			// the Pi memory board's state, on the line it belongs to
-			if ((PI_CTRL & 2) && !pi_use()) draw_footer("Pi memory: with 1M fast only", 0);
-			else if (PI_CTRL & 2)   draw_footer(pi_64m() ? "Pi memory: running, 64 MB" : (PI_CTRL & 4) && cputype >= 2 ? "Pi memory: 4 MB (64 MB: \x1f)" : "Pi memory: running, 4 MB", 0);
+			if (PI_CTRL & 2)        draw_footer(pi_64m() ? "Pi memory: running, 64 MB" : (PI_CTRL & 4) && cputype >= 2 ? "Pi memory: 4 MB (64 MB: \x1f)" : "Pi memory: running, 4 MB", 0);
+			else if (!(PI_CTRL & 1)) draw_footer("Pi memory: no Pi found", 0);
+			else if (!pi_use())     draw_footer("Pi memory: with 1M fast (Apply)", 0);
 			else if (pi_state == 2) draw_footer("Pi memory: stopped", 1);
-			else if (pi_state == 1) draw_footer("Pi memory: did not start", 1);
-			else                    draw_footer("Pi memory: no Pi console found", 0);
+			else if (pi_state == 1) draw_footer(pi_why, 1);
+			else if (pi_state == 5) draw_footer("Pi memory: skipped (a key was held)", 1);
+			else if (pi_state == 4) draw_footer("Pi memory: the Pi did not answer", 1);
+			else                    draw_footer("Pi memory: starts at Apply", 0);
 		}
 		else if (menu_sel >= MI_MACHINE && menu_sel <= MI_CPU && menu_sel != MI_KICK) draw_footer(pending ? "\x1e \x1f change   Apply when done" : "\x1e \x1f change   Esc close", 0);
 		else if (pending) draw_footer(menu_sel == MI_RESET ? "Enter apply and reset" : "Changes wait: Esc drops them", 0);
@@ -1461,9 +1548,12 @@ static void startup_draw(int secs)
 	if (aga_build) {
 		// the Pi memory board (as the menu's Extra RAM line says it)
 		const char *pm = secs < 0 ? "starting..." : (PI_CTRL & 2) ? (pi_64m() ? "ready, 64 MB" : "ready, 4 MB") :
-		                 pi_state == 1 ? "did not start" : "no Pi found";
+		                 pi_state == 3 ? "not used by this machine" : pi_state == 5 ? "skipped" :
+		                 pi_state == 4 ? "the Pi did not answer" : pi_state == 1 ? "failed" : "no Pi found";
 		snprintf_(l, 34, " Pi memory: %s", pm);
 		osd_print(10, l, 0);
+		if (secs < 0 && pi_note_text) { snprintf_(l, 34, " %s", pi_note_text); osd_print(11, l, 0); }
+		else if (secs >= 0 && pi_state == 1) { snprintf_(l, 34, " %s", pi_why); osd_print(11, l, 0); }
 	}
 	if (secs >= 0) { snprintf_(l, 34, " Starting in %u s", (unsigned)secs); osd_print(12, l, 0); }
 	osd_print(14, aga_build ? " " VERSION " AGA" : " " VERSION, 0);
@@ -1484,7 +1574,9 @@ static void startup_screen(void)
 		// the Pi memory program is started while the screen is up (a few
 		// seconds of the six), so the screen can say how that went
 		startup_draw(-1);
+		pi_ui = 1;
 		pi_start();
+		pi_ui = 0;
 	}
 	do {
 		uint32_t t = millis() - t0;

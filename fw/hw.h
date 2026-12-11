@@ -40,6 +40,7 @@
 #define HDMI_SEEN   REG(0x1F)   // read: [31:24] HDMI mode changes, [23:16] pass-through starts, [15] own timing, [14] NTSC, [13] passing through, [12] changing, [11] 576i / 480i, [10:0] line length in clk_sys
 #define HDMI_FRAMES REG(0x1E)   // read: [31:16] longest, [15:0] shortest Amiga frame (vsync to vsync) in clk_sys / 16 (write bit 15 of CD_SPEED clears)
 #define PI_CTRL     REG(0x1D)   // write [0] UART to the Pi's serial console, [1] let the Pi memory bridge arm, [2] offer 64 MB if the Pi program has it, [3] offer the board at all, [11:8] and [15:12] link timing (clocks before REQ, clocks from ACK to data); read [0] Pi serial idle high, [1] Pi memory running, [2] with 64 MB
+#define PI_RX       REG(0x20)   // read: the next byte the Pi's console sent ([8] there was one, [7:0] the byte); 63 wait
 
 #define AKCS_CMD 0x1
 #define AKCS_SEC 0x3

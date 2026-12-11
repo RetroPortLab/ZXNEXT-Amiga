@@ -214,6 +214,33 @@ reg [15:0] host_rdata = 0;
 
 // ---------------------------------------------------------------- bus
 wire [5:0] reg_a = mem_addr[7:2];
+
+// ---------------------------------------------------------------- the Pi's console, received (115200 8N1)
+// What the Pi says (pi_status[0] is its TXD, synchronised): 63 bytes wait
+// for the firmware, which reads them at 0x20; more than that are dropped.
+reg  [7:0] prx_fifo [0:63];
+reg  [5:0] prx_wp = 0, prx_rp = 0;
+reg  [7:0] prx_div = 0;
+reg  [3:0] prx_n = 0;                // 10: the start bit, 9-2: data, 1: stop
+reg  [7:0] prx_sr = 0;
+reg        prx_d = 1;
+wire       prx_in = pi_status[0];
+always @(posedge clk) begin
+	prx_d <= prx_in;
+	if (prx_n == 4'd0) begin
+		if (prx_d & ~prx_in) begin prx_n <= 4'd10; prx_div <= 8'd122; end   // to the middle of the start bit
+	end
+	else if (prx_div == 8'd0) begin
+		prx_div <= 8'd245;
+		prx_n   <= prx_n - 4'd1;
+		if (prx_n == 4'd10) begin if (prx_in) prx_n <= 4'd0; end            // a glitch, not a start bit
+		else if (prx_n == 4'd1) begin
+			if (prx_in && (prx_wp + 6'd1) != prx_rp) begin prx_fifo[prx_wp] <= prx_sr; prx_wp <= prx_wp + 6'd1; end
+		end
+		else prx_sr <= {prx_in, prx_sr[7:1]};
+	end
+	else prx_div <= prx_div - 8'd1;
+end
 reg        io_ack = 0;
 reg [31:0] mem_rdata_io = 0;
 
@@ -364,6 +391,10 @@ always @(posedge clk) begin
 				6'h1D: mem_rdata_io <= {29'd0, pi_status};
 				6'h1E: mem_rdata_io <= hdmi_dbg_f;
 				6'h1F: mem_rdata_io <= hdmi_dbg;
+				6'h20: begin
+				           mem_rdata_io <= (prx_rp != prx_wp) ? {23'd0, 1'b1, prx_fifo[prx_rp]} : 32'd0;
+				           if (prx_rp != prx_wp) prx_rp <= prx_rp + 6'd1;
+				       end
 				default: mem_rdata_io <= 32'd0;
 			endcase
 			io_ack <= 1;
