@@ -1,7 +1,7 @@
 # NEXTAmiga: Amiga cores for the ZX Spectrum Next KS2 and KS3
 
 NEXTAmiga turns a ZX Spectrum Next KS3 (board Issue 5) into a Commodore Amiga.
-It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.76.
+It is a port of MiSTer's Minimig core, by Tyke. This is version 0.12.79.
 
 There are two cores; install both, side by side.
 
@@ -14,6 +14,123 @@ It holds two ready-built core folders, `Amiga` and `Amiga AGA`. Copy both into
 (below), and start them from the cores screen. You only need Vivado if you want
 to build the cores yourself.
 
+## Quick start
+
+1. Copy the `Amiga` and `Amiga AGA` folders from the zip into `/machines/` on the Next's SD card.
+2. Make a folder `/amiga/` on the card and put your Kickstart ROMs in it (none are included;
+   the names are listed under [Floppies, hard disks and Kickstarts](#floppies-hard-disks-and-kickstarts)).
+   Add your `.adf` floppies, `.hdf` hard disks and CD32 discs there too.
+3. Hold **C** while doing a hard reset of the Next, choose a core and flash it. Do the same
+   for the other core.
+4. Start a core from that screen. It boots straight to Kickstart.
+5. Open the menu with the Next's **Drive** button (or **F12** on a PS/2 keyboard, or
+   **Start + Z** on a 6-button pad). Pick a floppy on **DF0**, or a **Machine** and a hard
+   disk, then **Apply changes and reset**.
+
+Nothing needs setting for a first try: a new card starts as an A500 (A500 core) or an A1200
+(AGA core), with the HDMI settings that have shown a picture on every screen tried.
+
+## Help me
+
+### Which core, and which machine?
+
+Use the **A500 core** for A500-era floppy games and demos: its 68000 is cycle exact, so
+anything fussy about timing behaves. Use the **AGA core** for A1200 software, hard disks
+with WHDLoad, AmigaVision and CD32.
+
+The **Machine** line sets everything in one go. These are the machines and what each is best for:
+
+| Core | Machine | What it is | Best for |
+| --- | --- | --- | --- |
+| A500 | A500 | Kickstart 1.3, 512K chip + 512K slow | Floppy games and demos from the A500's main years. The one to try first |
+| A500 | A500+ | Kickstart 2.04, 1 MB chip | Later floppy titles that ask for 1 MB of chip RAM |
+| A500 | A600 | Kickstart 2.05, 1 MB chip | Hard disks on the A500 core (this Kickstart has the disk driver) |
+| A500 | A500 + 1 MB | 1 MB chip + 1 MB slow | The few games and demos that want the most memory an A500 took |
+| AGA | A500 | 68000, Kickstart 1.3 | A quick A500 without changing core; for fussy titles use the A500 core |
+| AGA | A600 | 68000, Kickstart 2.05 | Older software from a hard disk |
+| AGA | A1200 | 68020, 2 MB chip | AGA floppy games and demos, as a stock A1200 ran them |
+| AGA | A1200 + 1 MB fast RAM | The same with fast RAM | Workbench 3.1 and WHDLoad games from a hard disk |
+| AGA | CD32 | The CD32 console | CD32 discs (it needs the CD32 Kickstart and extended ROM) |
+| AGA | Bananas | 68020 turbo, 2 MB chip, 64 MB Pi memory, everything at its fastest | AmigaVision and big WHDLoad collections, on a Next with the Pi fitted |
+| AGA | Banana Split | The same machine at normal speed, 4 MB Pi memory | Games that misbehave or run too fast on Bananas |
+| AGA | Baby Bananas | Bananas with 1 MB slow RAM, no Pi memory | Bananas on a Next with no Pi |
+| AGA | Yankee | An A1200 set to NTSC, 60 Hz | American software at its proper speed |
+| both | Custom | Whatever you set by hand | Appears when you change Kickstart, chipset, memory or CPU yourself |
+
+If a game fails on one machine, the usual fixes are: a slower machine (Banana Split in
+place of Bananas, A1200 in place of either), the other core, or a different Kickstart.
+
+### Setting up AmigaVision
+
+AmigaVision is a ready-made hard disk of games and demos with its own menu. It runs on the AGA core.
+
+1. **Kickstart:** put an A1200 Kickstart 3.1 in `/amiga/` as `kick_a1200.rom` (or `kick31.rom`).
+2. **Hard disk:** copy AmigaVision's hard disk image (`.hdf`) to the SD card. It is a large
+   file: a file over 4 GB needs an exFAT partition or card (see [SD card layout](#sd-card-layout)).
+   If your download has a second image for saved games, copy that too.
+3. **Machine:** start the AGA core, open the menu and set **Machine** to **Bananas**
+   (**Baby Bananas** if your Next has no Pi).
+4. **Disks:** pick the main image on **DH0**, and the saves image on **DH1** if you have one.
+5. Choose **Apply changes and reset**. AmigaVision boots to its menu. With Bananas the core
+   first starts the Pi memory, which takes a few seconds and says so on screen.
+
+Good to know:
+
+- **A game runs wrongly or too fast:** switch the Machine to **Banana Split** and try again.
+- **The screen goes blank when the menu or a game starts:** see the next section. The quickest
+  fix is **Force PAL**.
+- **A steadier menu:** AmigaVision's own menu is an interlaced screen. In its **Options**
+  choose **Launcher Res**, then **medium**, for a menu that is not interlaced.
+
+### No picture, or the picture drops out (HDMI)
+
+Screens differ in what they accept. Work down this list and stop when the picture holds.
+
+1. **Nothing at all when the core starts.** Look for the row of small status boxes at the
+   top left. If you can use a VGA screen, the menu is there too, and settings can be changed from it.
+2. **Kickstart or Workbench shows, but the screen goes blank when a game or AmigaVision starts.**
+   Turn on **Force PAL** (menu, Drives and system). The core then always sends 720 x 576 at
+   50 Hz and never changes mode, which is the signal the most screens hold on to. American
+   (NTSC) software runs about a sixth slower with it on.
+3. **Still blank, or you want NTSC at its proper speed.** Try the **HDMI timing** choices on
+   the Video page, in this order:
+
+   | HDMI timing | What it sends | Try it when |
+   | --- | --- | --- |
+   | classic | The picture in step with the Amiga, frame by frame | First. It is the setting a new card starts with |
+   | exact (experimental) | Every frame and line at exactly the standard length | A screen refuses classic. The picture blinks when a program turns interlace on or off |
+   | progressive | The standard number of lines, with lines a touch longer or shorter | A screen refuses the other two |
+   | interlaced | Interlaced screens as 576i or 480i | A TV, for the sharpest interlaced picture. Many PC monitors show nothing |
+
+4. **NTSC screens only are blank.** On the Drives and system page, change **NTSC clock**
+   between NTSC and PAL. Some screens accept one and not the other.
+5. **No sound, or a screen that wants plain DVI.** **HDMI audio** is on the Controls and
+   audio page; turning it off sends DVI, which a few displays take more readily.
+
+**If you can't see the menu to change a setting,** put the card in a PC and edit the settings
+file in `/amiga/` with a text editor: `amiganext.cfg` for the A500 core, `amiganext_aga.cfg`
+for the AGA core. Add or change these lines, one per line:
+
+| Line | What it sets |
+| --- | --- |
+| `forcepal=1` | Force PAL on |
+| `hdmitiming=2` | HDMI timing: 0 progressive, 1 interlaced, 2 classic, 3 exact |
+| `ntscclk=0` | NTSC clock: 0 PAL, 1 NTSC |
+| `hdmimute=0` | No gap in the HDMI signal when the mode changes (0 is the default) |
+
+The **HDMI seen** lines at the bottom of the Video page show what the core is sending
+(576 or 480, the line length, how many times the mode has changed). They are worth noting
+down if you report a screen that will not work.
+
+On an Amiga screen that will not show at all, hold both mouse buttons while the Amiga
+starts: Kickstart's Early Startup screen appears, a plain screen from which you can boot
+without the startup-sequence.
+
+For anything else (no sound, a floppy that won't boot, joysticks, CD32), see
+[Troubleshooting](#troubleshooting).
+
+## What's new
+
 **New in 0.12.79:** **Force PAL** on the System page. When it is on, the Amiga always runs PAL
 frames, even when a program asks for NTSC, so HDMI stays at 720 x 576, 50 Hz and never changes mode.
 NTSC software then runs about a sixth slower, as it did on a PAL Amiga. It is off unless you turn it on.
@@ -25,8 +142,8 @@ and NTSC (NTSC needs **NTSC clock** set to NTSC); anything else is sent as *prog
 The picture blinks when a program turns interlace on or off. The **Now** line on the Video page
 says *exact* when it is in step.
 
-**New in 0.12.77:** A guide for showing AmigaVision on a screen that stays blank (see
-"AmigaVision on a difficult screen" under Troubleshooting). The menu computer now does its
+**New in 0.12.77:** A guide for showing AmigaVision on a screen that stays blank (now in
+"Help me"). The menu computer now does its
 divisions in software, which frees room in the AGA core; nothing changes in use.
 
 **New in 0.12.76:** The Pi memory now starts the careful way. The core talks to the Pi and listens to
@@ -720,28 +837,9 @@ are on until the menu software starts, then follow the **Status boxes** video op
 | CD32 stays on the animation | Check the extended ROM is there (`cd32_ext.rom`) and the CD: line shows a `.cue` |
 | Build stops at "couldn't read file" | Type `cd C:/amiganext/vivado` first in the Tcl Shell |
 
-### AmigaVision on a difficult screen
+### AmigaVision, and screens with no picture
 
-AmigaVision's menu is an NTSC interlaced screen (640 x 400), the hardest kind for a strict
-TV or monitor. If Workbench shows but the menu is blank, or the picture drops out when the
-menu appears, try these in order:
-
-1. **HDMI timing: classic** on the core's Video page (the default on a new install). If the
-   screen still shows nothing, try **exact**.
-2. **Use AmigaVision's medium menu.** In the AmigaVision menu choose **Options**, then
-   **Launcher Res**, then **medium**. That menu is not interlaced (640 x 200), the same
-   kind of screen as Workbench, and AmigaVision remembers the choice. If you can't see the
-   menu to change it, change it once over VGA or on another screen.
-3. **Run everything in PAL**, if your screen accepts 50 Hz (most TVs do; some PC monitors
-   start at 56 Hz and will not). PAL is the core's most exact picture. Set **TV standard**
-   to PAL on the core's Video page, and in AmigaVision's Options set the video mode to
-   **Force PAL** so games stay in PAL too. NTSC games then run a little slow, as they did
-   on a PAL Amiga. Or turn on **Force PAL** on the core's System page: the core then stays in
-   PAL whatever a program asks for.
-
-If no screen shows at all, hold both mouse buttons while the Amiga starts: Kickstart's
-Early Startup screen appears, a plain screen from which you can boot without the
-startup-sequence and reach a Shell.
+See [Help me](#help-me) near the top: setting up AmigaVision, and what to try when an HDMI screen shows nothing or drops out.
 
 ## Limits and coming soon
 
