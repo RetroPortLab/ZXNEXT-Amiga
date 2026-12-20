@@ -21,20 +21,36 @@ set root [file normalize [file dirname [info script]]/..]
 set out  [file normalize [file dirname [info script]]/[expr {$aga ? "build_aga" : "build"}]]
 file mkdir $out
 
+# ---- the version as the UserID in the .bit header, two digits per part:
+# 0.12.80 -> 00128000, 0.12.80.1 -> 00128001.  The Next's firmware (TBBLUE.FW
+# 1.48 on) compares it with the core in flash to offer an update.
+proc core_userid {ver} {
+	if {![regexp {^[0-9]{1,2}(\.[0-9]{1,2}){2,3}$} $ver]} {
+		error "fw/main.c: version \"$ver\" does not fit a UserID: need a.b.c or a.b.c.d, each 0-99"
+	}
+	set parts [split $ver .]
+	if {[llength $parts] == 3} { lappend parts 0 }
+	set id ""
+	foreach p $parts { append id [format %02d [scan $p %d]] }
+	return $id
+}
+
 # ---- the Next's cores screen shows the name in core.cfg: keep the firmware
 # version (fw/main.c) on the end of it, e.g. "Amiga A500 0.12.15"
 set fh [open $root/fw/main.c r]; set fwsrc [read $fh]; close $fh
-if {[regexp {#define VERSION "NEXTAmiga ([0-9.]+)"} $fwsrc -> fwver]} {
-	set cfgfile $root/sdcard/machines/[expr {$aga ? "amigaaga" : "amiga"}]/core.cfg
-	set fh [open $cfgfile r]; fconfigure $fh -translation binary; set cfgtxt [read $fh]; close $fh
-	if {[regexp -line {^name=([^\r\n]*)} $cfgtxt -> corename]} {
-		regsub {\s+[0-9]+(\.[0-9]+)+\s*$} $corename "" corename
-		regsub -line {^name=[^\r\n]*} $cfgtxt "name=$corename $fwver" newtxt
-		if {$newtxt ne $cfgtxt} {
-			set fh [open $cfgfile w]; fconfigure $fh -translation binary; puts -nonewline $fh $newtxt; close $fh
-		}
-		puts "core.cfg: name=$corename $fwver"
+if {![regexp {#define VERSION "NEXTAmiga ([^"]+)"} $fwsrc -> fwver]} {
+	error "fw/main.c: no #define VERSION \"NEXTAmiga x.y.z\""
+}
+set userid [core_userid $fwver]
+set cfgfile $root/sdcard/machines/[expr {$aga ? "amigaaga" : "amiga"}]/core.cfg
+set fh [open $cfgfile r]; fconfigure $fh -translation binary; set cfgtxt [read $fh]; close $fh
+if {[regexp -line {^name=([^\r\n]*)} $cfgtxt -> corename]} {
+	regsub {\s+[0-9]+(\.[0-9]+)+\s*$} $corename "" corename
+	regsub -line {^name=[^\r\n]*} $cfgtxt "name=$corename $fwver" newtxt
+	if {$newtxt ne $cfgtxt} {
+		set fh [open $cfgfile w]; fconfigure $fh -translation binary; puts -nonewline $fh $newtxt; close $fh
 	}
+	puts "core.cfg: name=$corename $fwver"
 }
 
 # ---- sources
@@ -123,7 +139,9 @@ if {$wns < 0} { puts "WARNING: timing not met, see build/timing.rpt" }
 
 # ---- bitstream
 set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
+set_property BITSTREAM.CONFIG.USERID 0x$userid [current_design]
 write_bitstream -force $out/$name.bit
+puts "AmigaNext: version $fwver, UserID $userid"
 puts "AmigaNext: wrote $out/$name.bit ([expr {$aga ? {AGA core} : {A500 core}}])"
 close_design -quiet
 

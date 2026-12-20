@@ -576,6 +576,12 @@ An Issue 5 board loads extra cores from files named `core3.bit`.
 4. Hold **C** while doing a hard reset, choose the core, and flash it. When updating, choose **Update** (or **Update and start**): the Next runs the copy in its flash, so a new `core3.bit` does nothing until it is flashed.
 5. Start it from the same screen, or from NextZXOS with `.CORE`.
 
+From firmware (`TBBLUE.FW`) 1.48 the Next compares the version inside `core3.bit` with the
+core in its flash and shows when the file is an update. Cores up to 0.12.80 were built
+without a proper version, which reads as a very high one (41.4D.47.41), so a newer
+`core3.bit` may be shown as **older**: flash it once by hand with **Update**, and later
+updates are recognised.
+
 The menu's title bar shows the version (**NEXTAmiga 0.12.16**) on the left and the
 core on the right (**A500**, **AGA** or **CD32**). To return to NextZXOS, hold the Next's **Reset** button for 2 seconds.
 
